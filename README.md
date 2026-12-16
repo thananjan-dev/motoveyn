@@ -1,69 +1,111 @@
-# Motoveyn — NS200 Companion App
+<div align="center">
+  <br />
+  <img src="assets/brand/motoveyn-logo.svg" alt="Motoveyn" width="240" />
+  <br /><br />
 
-An open-source, privacy-first Android companion app rebuilt from [PulsarNav](https://github.com/nikhilmaity00/pulsarnav) in **Jetpack Compose (Native Kotlin)**, tailored primarily for the **2025 Bajaj Pulsar NS200 BS6 (Segmented LCD · OTC Engineering BLE)**.
+  <p>
+    <strong>An open-source Android companion app for the Bajaj Pulsar NS200 BS6.</strong><br />
+    Turn-by-turn navigation, WhatsApp caller ID, fuel logs, service tracking, and an offline document vault.
+  </p>
 
-Zero accounts. Zero cloud lock-in. Zero Google Maps API keys.
+  <p>
+    <a href="https://github.com/thananjan-dev/motoveyn/releases/latest">
+      <img src="https://img.shields.io/github/v/release/thananjan-dev/motoveyn?style=flat-square&label=Latest%20APK&color=1F1F1D" alt="Latest APK" />
+    </a>
+    <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
+    <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Jetpack Compose" />
+    <img src="https://img.shields.io/badge/License-MIT-E8E6E1?style=flat-square" alt="MIT License" />
+  </p>
 
----
+  <p>
+    <a href="https://github.com/thananjan-dev/motoveyn/releases/latest">Download APK</a>
+    &nbsp;&middot;&nbsp;
+    <a href="#features">Features</a>
+    &nbsp;&middot;&nbsp;
+    <a href="#building-and-releasing">Build &amp; Release</a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://www.figma.com/design/iN2z90owtfT3OLNGHr2O5u?node-id=7-2">Figma UI</a>
+  </p>
+</div>
 
-## Key Architectural & Product Decisions
+<br />
 
-| Area | Decision | Rationale |
-| :--- | :--- | :--- |
-| **Target Motorcycle** | **2025 Bajaj Pulsar NS200 BS6** (Segmented LCD, OTC BLE) | Primary daily rider target. Supports **Segmented LCD**, **Auto-Detect**, and optional **Color TFT** override while automatically hiding TFT-only Wi-Fi screens in LCD mode. |
-| **Framework** | **Jetpack Compose (Native Kotlin + Material 3)** | Fastest startup, native 60/120Hz rendering, smallest APK, and direct zero-bridge access to Android BLE GATT, `NotificationListenerService`, Foreground Services, Telephony, and MediaSession. |
-| **Target Device** | **OPPO F19** (6.43" AMOLED, `1080 × 2400 px`, 20:9) | UI designed at exact **`360 × 800 dp`** (`3x` density) with top-left punch-hole camera clearance and Android/ColorOS gesture navigation spacing. |
-| **Design Language** | **Warm Minimalist + Material You Dynamic Color** | Warm tonal header, rising white rounded sheet (`28dp`), soft bento cards with circular arc gauges, authored `1.75px` vector icons, WCAG AA ≥4.5:1 contrast, and dynamic accent theming derived from the phone's Android **Material You** wallpaper palette (`dynamicLightColorScheme` / `dynamicDarkColorScheme`) with Terracotta fallback. |
-| **Official Brand Logo** | **NS200 Ribbon + Space Grotesk (Bold / Light)** | Minimalist Pulsar NS200 side-profile vector paired with `moto` (Space Grotesk Bold) + `veyn` (Space Grotesk Light). All accent strokes & `veyn` tint dynamically to the phone's **Material You** accent color (including Android 13+ themed monochrome launcher icon). Assets saved in `assets/brand/`. |
-| **Navigation Cost** | **Zero API Keys (100% Free)** | Intercepts live **Google Maps** & **Waze** turn-by-turn notifications via Android `NotificationListenerService` and launches routes via standard Android intents—no Google Cloud billing or SDK keys required. |
-| **WhatsApp Call Bridge** | **Full Caller ID + Handlebar Answer/Decline** | Extends beyond stock Bajaj Ride Connect & PulsarNav by intercepting WhatsApp / WhatsApp Business `CATEGORY_CALL` notifications, mirroring caller names (`NAME (WA)`) to the NS200 LCD via BLE, and firing notification `PendingIntent` actions from the handlebar switch. |
-| **Currencies** | **USD (`$`) · LKR (`Rs.`) · INR (`₹`)** | Switchable in **Settings**; dynamically updates Fuel Logs, Cost/km, and default petrol prices. |
-| **Privacy & Storage** | **100% Offline-First + AES-256-GCM** | Local encrypted Document Vault (Digital Glovebox), password-derived (PBKDF2) `.pnav` backup/restore, QR device migration, PII-redacted debug logs, and zero telemetry. |
+## Why Motoveyn
 
----
+Stock bike companion apps tend to feel sluggish, lock features behind accounts, or drop support for apps you actually use while riding. Motoveyn is a native Jetpack Compose rebuild inspired by [PulsarNav](https://github.com/nikhilmaity00/pulsarnav), written around the 2025 Bajaj Pulsar NS200 BS6 segmented LCD cluster and its OTC Engineering BLE protocol.
 
-## Figma Design Reference
-
-- **Figma File (15 OPPO F19 Screens — Warm Minimalist + Material You UI):**
-  https://www.figma.com/design/iN2z90owtfT3OLNGHr2O5u?node-id=7-2
-- **Canvas:** **NS200 — Warm Minimalist UI** (`360 × 800 dp` OPPO F19 20:9 layout, 15 complete screens)
-
-### Designed Screens (15 Total)
-
-**Row 1 — Core Daily Riding**
-1. **01 / Home (Cockpit)** — BLE connection pill, circular-arc `Next turn` (`<100m` blink) & `Fuel range` bento cards, active Google Maps & WhatsApp Call bridges, and interactive **Media Controls** (track info, progress bar, Previous / Pause / Next linked to handlebar switchgear).
-2. **02 / WhatsApp & Cellular Call** — Incoming caller ID, live **NS200 LCD cluster preview** (`RAHUL (WA)`), glove-friendly `Answer`, `Decline`, and `Riding SMS` buttons, plus handlebar switchgear hints.
-3. **03 / Fuel & Efficiency** — Multi-currency KPIs (shown in **LKR `Rs.`**), average mileage & cost/km arc gauges, 6-refuel trend chart, and recent refuels.
-4. **04 / Garage & Glovebox** — NS200 BS6 (2025) specs (`14,820 km`, `25/28 PSI`, `20W-50`), **Chain Lube (500 km)**, **Engine Oil**, **Air Filter Inspection**, and Glovebox quick links.
-5. **05 / Settings & Currency** — **USD (`$`) / LKR (`Rs.`) / INR (`₹`)** currency switcher + toggles for WhatsApp Voice Calls, Cellular Caller ID, Auto-Connect on Ignition, and `<100m` Proximity Blink.
-6. **06 / Document Vault (Glovebox)** — Dedicated AES-256 offline storage for **RC Book / Registration**, **Bike Insurance**, **PUC & Revenue License**, and **Driving License (MCWG)**, with PDF/Photo upload and `.pnvault` backup.
-
-**Row 2 — Onboarding, Navigation, Maintenance & Diagnostics**
-7. **07 / Onboarding & Bike Setup** — Model selector (`Bajaj Pulsar NS200 BS6 2025`), `Segmented LCD / Auto-Detect / Color TFT` switcher, Region/Currency, Google Maps vs. Waze, and non-blocking `BT / GPS / NOTIF` readiness pills.
-8. **08 / Navigation Hub & Search** — Persistent destination search bar, active ETA/reroute/stop card, 5 quick shortcuts (**Home**, **Work**, **Petrol**, **Nearest Hospital**, **Bajaj Service**), and Recent & Favorite routes.
-9. **09 / Log Refuel & Sort** — Backdateable date picker, Litres, Expense, Odometer, automatic chronological tank-to-tank `km/L`, and all **5 sort modes** (`Newest`, `Oldest`, `Odometer`, `Fuel Expense`, `Fuel Efficiency`).
-10. **10 / Repair Tasks & Issues** — Open & completed counters with checkable repair checklist (add, edit, complete, remove).
-11. **11 / Backup & QR Migration** — **AES-256-GCM + PBKDF2** `.pnav` export/restore, offline **QR Device Migration**, and zero-account / zero-telemetry guarantee.
-12. **12 / Diagnostics & BLE Labs** — **NS200 LCD Simulator** (`Left`, `Right`, `U-Turn`, `Roundabout Exit 2`, `<100m Blink`, `WA Call`), live **Protocol Packet Inspector**, and **PII-Redacted Debug Log** export.
-
-**Row 3 — Pairing, AMOLED Night Mode & Emergency**
-13. **13 / BLE Device Scanner** — Live OTC BLE cluster scanner (`BAJAJ_NS200_4F2A`, `PULSAR_OTC_91C0`), RSSI signal bars, Auto-Reconnect on Ignition toggle, and Demo Mode.
-14. **14 / OLED Dark Mode (AMOLED)** — True `#000000` AMOLED Night Cockpit optimized for the OPPO F19's 6.43" OLED screen, dynamically bound to the **Material You** accent variable.
-15. **15 / Warnings & Emergency SOS** — Non-blocking `BT OFF` / `GPS OFF` / `PERMS NEEDED` hardware badges, offline-capable Disconnected Bike state, and regional quick-dial (**Police SOS 119/112**, **Ambulance 1990**, **Bajaj RSA 1033**, **Share Live GPS**).
+Everything stays on your phone. No login screen, no cloud sync, no analytics, and no Google Maps API keys to pay for.
 
 ---
 
-## Planned Android Project Structure (`d:\Projects\NS200-MOD`)
+## Features
 
-- `core/protocol` — OTC Engineering BLE packet builder, safety rules, `<100m` proximity blink & keepalive state machine
-- `core/ble` — `BajajBleManager`, `BikeBleForegroundService`, ignition auto-connect receiver
-- `core/notifications` — `NotificationListenerService` for Google Maps, Waze, WhatsApp/Cellular Calls (`PendingIntent` answer/decline), SMS & WhatsApp message alerts
-- `core/data` — Offline local storage, Currency/Settings DataStore (`USD` / `LKR` / `INR`), Fuel & Maintenance repositories, AES-256-GCM Document Vault & `.pnav` backup
-- `ui/theme` — Warm Minimalist & OLED Dark Compose themes (`360 × 800 dp` responsive tokens)
-- `ui/screens` — All 12 Jetpack Compose screens matching the Figma specifications
+| Category | What it does |
+| :--- | :--- |
+| **Cluster BLE Bridge** | Connects directly to the NS200 OTC Engineering BLE service, sends keepalive heartbeats, and mirrors phone battery status to the instrument cluster. |
+| **Free Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`. Flashes the LCD turn indicator automatically when you are within 100 metres of a turn. |
+| **WhatsApp & Cellular Calls** | Shows incoming cellular and WhatsApp voice callers (`NAME (WA)`) on the bike cluster and hooks into notification actions so you can answer or decline from the handlebar. |
+| **Live Media Controls** | Connects to Android's active `MediaSession` (Spotify, YouTube Music, local players) for play, pause, and track skips directly from the cockpit card. |
+| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **USD (`$`)**, **LKR (`Rs.`)**, and **INR (`₹`)**. |
+| **Service Records & Garage** | Log Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), or full services, or enter your last service odometer once. Gauges recalculate automatically whenever your odometer moves. |
+| **Digital Glovebox** | Stores your RC book, insurance, emission certificate (PUC), and license locally through Android's document picker, with password-encrypted **AES-256-GCM** `.pnav` backups. |
+| **Adaptive Theme** | Follows your phone's **Material You** wallpaper accent automatically, with a crisp warm light theme and a true `#000000` OLED dark mode for night rides. |
 
 ---
 
-## Attribution & License
+## Project Layout
 
-Built upon clean-room reverse-engineering work from [nikhilmaity00/pulsarnav](https://github.com/nikhilmaity00/pulsarnav) (MIT License).
+```text
+app/src/main/java/com/motoveyn/app/
+├── ble/          # OTC Engineering BLE GATT scanner & connection manager
+├── data/         # Offline JSON repository & AES-256-GCM / PBKDF2 crypto
+├── media/        # Real Android MediaSession controller
+├── model/        # Fuel, Service, Call, Navigation, Vault & Settings models
+├── protocol/     # 48B TBT, 55B Call/General & 44B Alert OTC packet builders
+├── service/      # Foreground BLE service & Maps/Waze/WhatsApp listener
+├── ui/
+│   ├── components/  # Reusable bento tiles, arc rings, brand logo & shell
+│   ├── screens/     # Home, Fuel, Garage, Service Log, Vault, Settings & Labs
+│   └── theme/       # Material You dynamic light & OLED dark color tokens
+└── viewmodel/    # Shared UI state, maintenance math & system settings bridges
+```
+
+---
+
+## Building and Releasing
+
+### Local Build
+
+Open the project in Android Studio, or compile a debug APK straight from the terminal:
+
+```bash
+./gradlew assembleDebug
+```
+
+On Windows PowerShell:
+
+```powershell
+.\gradlew.bat assembleDebug
+```
+
+### Automatic GitHub APK Releases
+
+Every time you want to ship a new version:
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Commit and push to `main`.
+
+The [release workflow](.github/workflows/release-apk.yml) reads the new `versionName`, builds an installable APK, generates a SHA-256 checksum, tags `v<versionName>`, and publishes both files on the GitHub Releases page.
+
+To sign releases with your own production keystore instead of the default debug key, add these repository secrets under **Settings &rarr; Secrets and variables &rarr; Actions**:
+
+- `ANDROID_KEYSTORE_BASE64` (base64-encoded `.jks` or `.keystore` file)
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+---
+
+## Credits & License
+
+Protocol research and clean-room foundations draw from [nikhilmaity00/pulsarnav](https://github.com/nikhilmaity00/pulsarnav). Released under the **MIT License**.
