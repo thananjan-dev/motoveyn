@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="175" viewBox="0 0 240 175" fill="none">
+  <!-- Motoveyn Official Mark: Pulsar NS200 Ribbon (Accent bound to Material You primary at runtime) -->
+  <g id="ns200-profile">
+    <path d="M26 47 L56 50 L68 58 C78 60 88 59 95 54" stroke="#1F1F1D" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M30 51 L66 67" stroke="#1F1F1D" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M34 86 A26 26 0 0 1 78 86" stroke="#1F1F1D" stroke-width="3.8" stroke-linecap="round"/>
+    <path d="M94 53 C98 38 112 35 128 39 L152 57 L142 68 L112 63" stroke="#1F1F1D" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M96 52 L134 52 L147 61" stroke="#D95D1E" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M138 64 L96 86 L62 94" stroke="#D95D1E" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M148 34 L164 43 L167 59 L154 57" stroke="#1F1F1D" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M145 45 L178 98" stroke="#D95D1E" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M154 76 C166 69 182 69 194 75" stroke="#1F1F1D" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M153 96 A26 26 0 0 1 201 96" stroke="#1F1F1D" stroke-width="3.8" stroke-linecap="round"/>
+    <path d="M100 105 L128 106 L138 97" stroke="#1F1F1D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="120" y="154" text-anchor="middle" font-family="'Space Grotesk', sans-serif" font-size="34" letter-spacing="-1">
+    <tspan font-weight="700" fill="#1F1F1D">moto</tspan><tspan font-weight="300" fill="#D95D1E">veyn</tspan>
+  </text>
+</svg>

@@ -1,0 +1,453 @@
+package com.motoveyn.app.viewmodel
+
+import android.app.Application
+import android.content.Intent
+import android.location.LocationManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.motoveyn.app.ble.BleLinkState
+import com.motoveyn.app.ble.MotoveynBleManager
+import com.motoveyn.app.data.MotoveynRepository
+import com.motoveyn.app.data.VaultCrypto
+import com.motoveyn.app.media.RealMediaController
+import com.motoveyn.app.model.ActiveCallState
+import com.motoveyn.app.model.AppSettingsState
+import com.motoveyn.app.model.CallSource
+import com.motoveyn.app.model.ClusterMode
+import com.motoveyn.app.model.CurrencyOption
+import com.motoveyn.app.model.DiscoveredBike
+import com.motoveyn.app.model.FuelEntry
+import com.motoveyn.app.model.FuelSortMode
+import com.motoveyn.app.model.Maneuver
+import com.motoveyn.app.model.MediaState
+import com.motoveyn.app.model.NavProvider
+import com.motoveyn.app.model.NavigationState
+import com.motoveyn.app.model.PacketLogEntry
+import com.motoveyn.app.model.RecentDestination
+import com.motoveyn.app.model.RepairTask
+import com.motoveyn.app.model.ServiceRecord
+import com.motoveyn.app.model.ServiceType
+import com.motoveyn.app.model.VaultDocument
+import com.motoveyn.app.service.MotoveynNotificationListener
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+
+data class HardwareReadiness(
+    val bluetoothOn: Boolean = false,
+    val locationOn: Boolean = false,
+    val notificationAccessGranted: Boolean = false,
+    val phoneBatteryPct: Int = 100
+)
+
+class MotoveynViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repo = MotoveynRepository(application)
+    val bleManager: MotoveynBleManager = MotoveynBleManager.getInstance(application)
+    private val mediaController = RealMediaController(application)
+
+    val bleLinkState: StateFlow<BleLinkState> = bleManager.linkState
+    val connectedDeviceName: StateFlow<String> = bleManager.connectedDeviceName
+    val discoveredBikes: StateFlow<List<DiscoveredBike>> = bleManager.discoveredBikes
+    val packetLogs: StateFlow<List<PacketLogEntry>> = bleManager.packetLogs
+    val liveNav: StateFlow<NavigationState> = MotoveynNotificationListener.liveNav
+    val liveCall: StateFlow<ActiveCallState> = MotoveynNotificationListener.liveCall
+    val media: StateFlow<MediaState> = mediaController.mediaState
+
+    private val _hardware = MutableStateFlow(readHardwareReadiness())
+    val hardware: StateFlow<HardwareReadiness> = _hardware.asStateFlow()
+
+    private val _settings = MutableStateFlow(repo.loadSettings())
+    val settings: StateFlow<AppSettingsState> = _settings.asStateFlow()
+
+    private val _fuelSortMode = MutableStateFlow(FuelSortMode.NEWEST)
+    val fuelSortMode: StateFlow<FuelSortMode> = _fuelSortMode.asStateFlow()
+
+    private val _fuelEntries = MutableStateFlow(repo.loadFuelEntries())
+    val fuelEntries: StateFlow<List<FuelEntry>> = _fuelEntries.asStateFlow()
+
+    private val _serviceRecords = MutableStateFlow(repo.loadServiceRecords())
+    val serviceRecords: StateFlow<List<ServiceRecord>> = _serviceRecords.asStateFlow()
+
+    private val _repairTasks = MutableStateFlow(repo.loadRepairTasks())
+    val repairTasks: StateFlow<List<RepairTask>> = _repairTasks.asStateFlow()
+
+    private val _vaultDocs = MutableStateFlow(repo.loadVaultDocs())
+    val vaultDocs: StateFlow<List<VaultDocument>> = _vaultDocs.asStateFlow()
+
+    private val _recentDestinations = MutableStateFlow(repo.loadRecentDestinations())
+    val recentDestinations: StateFlow<List<RecentDestination>> = _recentDestinations.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    init {
+        // Poll real Android MediaSession + Hardware state every 2 seconds while app is alive
+        viewModelScope.launch {
+            while (isActive) {
+                refreshLiveDeviceState()
+                delay(2000L)
+            }
+        }
+    }
+
+    fun refreshLiveDeviceState() {
+        _hardware.value = readHardwareReadiness()
+        mediaController.refresh()
+    }
+
+    private fun readHardwareReadiness(): HardwareReadiness {
+        val ctx = getApplication<Application>()
+        val locMgr = ctx.getSystemService(LocationManager::class.java)
+        val gpsOn = runCatching {
+            locMgr?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+                locMgr?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+        }.getOrDefault(false)
+        val notifPkgs = NotificationManagerCompat.getEnabledListenerPackages(ctx)
+        val notifOk = notifPkgs.contains(ctx.packageName)
+        return HardwareReadiness(
+            bluetoothOn = bleManager.isBluetoothEnabled,
+            locationOn = gpsOn,
+            notificationAccessGranted = notifOk,
+            phoneBatteryPct = bleManager.readPhoneBatteryPct()
+        )
+    }
+
+    // --- System Settings Deep Links ---
+    fun openNotificationListenerSettings() {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
+    }
+
+    fun openBluetoothSettings() {
+        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
+    }
+
+    fun openLocationSettings() {
+        val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
+    }
+
+    // --- Persisted Settings & Currency ---
+    private fun updateSettings(transform: (AppSettingsState) -> AppSettingsState) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        repo.saveSettings(next)
+    }
+
+    fun setCurrency(currency: CurrencyOption) = updateSettings { it.copy(currency = currency) }
+    fun setClusterMode(mode: ClusterMode) = updateSettings { it.copy(clusterMode = mode) }
+    fun setNavProvider(provider: NavProvider) = updateSettings { it.copy(navProvider = provider) }
+    fun toggleOledDarkMode() = updateSettings { it.copy(oledDarkMode = !it.oledDarkMode) }
+    fun toggleDynamicMaterialYou() = updateSettings { it.copy(dynamicMaterialYou = !it.dynamicMaterialYou) }
+    fun toggleWhatsappCalls() = updateSettings { it.copy(whatsappCallsEnabled = !it.whatsappCallsEnabled) }
+    fun toggleCellularCalls() = updateSettings { it.copy(cellularCallerIdEnabled = !it.cellularCallerIdEnabled) }
+    fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnIgnition = !it.autoConnectOnIgnition) }
+    fun toggleProximityBlink() = updateSettings { it.copy(proximityBlinkUnder100m = !it.proximityBlinkUnder100m) }
+
+    fun updateOdometer(odoKm: Int) {
+        if (odoKm >= 0) {
+            updateSettings { s -> recalculateMaintenance(s.copy(odometerKm = odoKm), _serviceRecords.value) }
+        }
+    }
+
+    fun resetMaintenanceCounter(type: String) {
+        val currentOdo = _settings.value.odometerKm
+        updateSettings { s ->
+            val updated = when (type) {
+                "chain" -> s.copy(lastChainLubeOdoKm = currentOdo, chainLubeKmSince = 0)
+                "oil" -> s.copy(lastEngineOilOdoKm = currentOdo, engineOilKmSince = 0)
+                "air" -> s.copy(lastAirFilterOdoKm = currentOdo, airFilterKmSince = 0)
+                else -> s
+            }
+            recalculateMaintenance(updated, _serviceRecords.value)
+        }
+        postBanner("Maintenance interval reset")
+    }
+
+    /**
+     * One-time or anytime baseline setup: lets the rider enter their current NS200 odometer
+     * and the odometer reading of their last Chain Lube, Engine Oil, and Air Filter service.
+     */
+    fun saveServiceBaseline(
+        currentOdoKm: Int,
+        lastChainOdoKm: Int?,
+        lastOilOdoKm: Int?,
+        lastAirFilterOdoKm: Int?
+    ) {
+        if (currentOdoKm < 0) {
+            postBanner("Enter a valid current odometer reading")
+            return
+        }
+        updateSettings { s ->
+            val updated = s.copy(
+                odometerKm = currentOdoKm,
+                lastChainLubeOdoKm = lastChainOdoKm ?: s.lastChainLubeOdoKm,
+                lastEngineOilOdoKm = lastOilOdoKm ?: s.lastEngineOilOdoKm,
+                lastAirFilterOdoKm = lastAirFilterOdoKm ?: s.lastAirFilterOdoKm
+            )
+            recalculateMaintenance(updated, _serviceRecords.value)
+        }
+        postBanner("Service baseline updated")
+    }
+
+    /**
+     * Logs a real service record (Chain Lube, Engine Oil, Air Filter, Full Service, or Other)
+     * and automatically recalculates Chain Lube, Engine Oil, and Air Filter intervals.
+     */
+    fun addServiceRecord(
+        type: ServiceType,
+        dateLabel: String,
+        odometerKm: Int,
+        cost: Double,
+        notes: String
+    ) {
+        if (odometerKm < 0) {
+            postBanner("Enter a valid odometer reading")
+            return
+        }
+        val record = ServiceRecord(
+            id = UUID.randomUUID().toString(),
+            type = type,
+            dateLabel = dateLabel.ifBlank { "Today" },
+            timestampMs = System.currentTimeMillis(),
+            odometerKm = odometerKm,
+            cost = cost.coerceAtLeast(0.0),
+            notes = notes.trim()
+        )
+        val updatedRecords = (listOf(record) + _serviceRecords.value).sortedByDescending { it.odometerKm }
+        _serviceRecords.value = updatedRecords
+        repo.saveServiceRecords(updatedRecords)
+
+        updateSettings { s ->
+            val newOdo = maxOf(s.odometerKm, odometerKm)
+            recalculateMaintenance(s.copy(odometerKm = newOdo), updatedRecords)
+        }
+        postBanner("${type.label} logged at ${"%,d".format(odometerKm)} km")
+    }
+
+    fun deleteServiceRecord(id: String) {
+        val removed = _serviceRecords.value.firstOrNull { it.id == id }
+        val updatedRecords = _serviceRecords.value.filterNot { it.id == id }
+        _serviceRecords.value = updatedRecords
+        repo.saveServiceRecords(updatedRecords)
+        updateSettings { s ->
+            val cleared = if (removed != null) {
+                s.copy(
+                    lastChainLubeOdoKm = if (s.lastChainLubeOdoKm == removed.odometerKm && (removed.type == ServiceType.CHAIN_LUBE || removed.type == ServiceType.FULL_SERVICE)) -1 else s.lastChainLubeOdoKm,
+                    lastEngineOilOdoKm = if (s.lastEngineOilOdoKm == removed.odometerKm && (removed.type == ServiceType.ENGINE_OIL || removed.type == ServiceType.FULL_SERVICE)) -1 else s.lastEngineOilOdoKm,
+                    lastAirFilterOdoKm = if (s.lastAirFilterOdoKm == removed.odometerKm && (removed.type == ServiceType.AIR_FILTER || removed.type == ServiceType.FULL_SERVICE)) -1 else s.lastAirFilterOdoKm
+                )
+            } else s
+            recalculateMaintenance(cleared, updatedRecords)
+        }
+        postBanner("Service record removed")
+    }
+
+    private fun recalculateMaintenance(s: AppSettingsState, records: List<ServiceRecord>): AppSettingsState {
+        val recChain = records.filter { it.type == ServiceType.CHAIN_LUBE || it.type == ServiceType.FULL_SERVICE }.maxOfOrNull { it.odometerKm } ?: -1
+        val recOil = records.filter { it.type == ServiceType.ENGINE_OIL || it.type == ServiceType.FULL_SERVICE }.maxOfOrNull { it.odometerKm } ?: -1
+        val recAir = records.filter { it.type == ServiceType.AIR_FILTER || it.type == ServiceType.FULL_SERVICE }.maxOfOrNull { it.odometerKm } ?: -1
+
+        val lastChain = maxOf(s.lastChainLubeOdoKm, recChain)
+        val lastOil = maxOf(s.lastEngineOilOdoKm, recOil)
+        val lastAir = maxOf(s.lastAirFilterOdoKm, recAir)
+
+        val chainSince = if (lastChain >= 0) (s.odometerKm - lastChain).coerceAtLeast(0) else 0
+        val oilSince = if (lastOil >= 0) (s.odometerKm - lastOil).coerceAtLeast(0) else 0
+        val airSince = if (lastAir >= 0) (s.odometerKm - lastAir).coerceAtLeast(0) else 0
+
+        return s.copy(
+            lastChainLubeOdoKm = lastChain,
+            lastEngineOilOdoKm = lastOil,
+            lastAirFilterOdoKm = lastAir,
+            chainLubeKmSince = chainSince,
+            engineOilKmSince = oilSince,
+            airFilterKmSince = airSince
+        )
+    }
+
+    // --- Real Persisted Fuel Logs ---
+    fun setFuelSortMode(mode: FuelSortMode) {
+        _fuelSortMode.value = mode
+    }
+
+    fun sortedFuelEntries(): List<FuelEntry> {
+        val list = _fuelEntries.value
+        return when (_fuelSortMode.value) {
+            FuelSortMode.NEWEST -> list.sortedByDescending { it.timestampMs }
+            FuelSortMode.OLDEST -> list.sortedBy { it.timestampMs }
+            FuelSortMode.ODOMETER -> list.sortedByDescending { it.odometerKm }
+            FuelSortMode.EXPENSE -> list.sortedByDescending { it.expense }
+            FuelSortMode.EFFICIENCY -> list.sortedByDescending { it.mileageKmPerL }
+        }
+    }
+
+    fun addFuelEntry(dateLabel: String, liters: Double, expense: Double, odometerKm: Int) {
+        if (liters <= 0.0 || odometerKm <= 0) {
+            postBanner("Enter valid litres and odometer reading")
+            return
+        }
+        val prevOdo = _fuelEntries.value.maxOfOrNull { it.odometerKm }
+        val delta = if (prevOdo != null && odometerKm > prevOdo) odometerKm - prevOdo else 0
+        val mpg = if (delta > 0) (delta / liters) else 0.0
+        val entry = FuelEntry(
+            id = UUID.randomUUID().toString(),
+            dateLabel = dateLabel.ifBlank { "Today" },
+            timestampMs = System.currentTimeMillis(),
+            liters = liters,
+            expense = expense,
+            odometerKm = odometerKm,
+            mileageKmPerL = mpg
+        )
+        val updated = listOf(entry) + _fuelEntries.value
+        _fuelEntries.value = updated
+        repo.saveFuelEntries(updated)
+
+        updateSettings { s ->
+            val nextOdo = maxOf(s.odometerKm, odometerKm)
+            recalculateMaintenance(s.copy(odometerKm = nextOdo), _serviceRecords.value)
+        }
+        postBanner(if (mpg > 0) "Saved (${"%.1f".format(mpg)} km/L)" else "Baseline refuel saved")
+    }
+
+    // --- Real Persisted Repair Checklist ---
+    fun toggleRepairTask(id: String) {
+        val updated = _repairTasks.value.map { if (it.id == id) it.copy(isDone = !it.isDone) else it }
+        _repairTasks.value = updated
+        repo.saveRepairTasks(updated)
+    }
+
+    fun addRepairTask(title: String, subtitle: String) {
+        if (title.isBlank()) return
+        val updated = listOf(RepairTask(UUID.randomUUID().toString(), title.trim(), subtitle.ifBlank { "NS200 task" }, false)) + _repairTasks.value
+        _repairTasks.value = updated
+        repo.saveRepairTasks(updated)
+    }
+
+    fun removeRepairTask(id: String) {
+        val updated = _repairTasks.value.filterNot { it.id == id }
+        _repairTasks.value = updated
+        repo.saveRepairTasks(updated)
+    }
+
+    // --- Real Document Vault (SAF OpenDocument URI Persistence + Viewer) ---
+    fun addVaultDocument(title: String, subtitle: String, uri: Uri) {
+        val ctx = getApplication<Application>()
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val code = title.trim().take(2).uppercase().ifBlank { "DC" }
+        val doc = VaultDocument(UUID.randomUUID().toString(), code, title.trim(), subtitle, uri.toString())
+        val updated = _vaultDocs.value + doc
+        _vaultDocs.value = updated
+        repo.saveVaultDocs(updated)
+        postBanner("Stored '$title' in Document Vault")
+    }
+
+    fun openVaultDocument(doc: VaultDocument) {
+        val rawUri = doc.uriString ?: run {
+            postBanner("No file linked to ${doc.title}")
+            return
+        }
+        val uri = Uri.parse(rawUri)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, getApplication<Application>().contentResolver.getType(uri) ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            getApplication<Application>().startActivity(intent)
+        }.onFailure {
+            postBanner("No app installed to open ${doc.title}")
+        }
+    }
+
+    fun removeVaultDocument(id: String) {
+        val updated = _vaultDocs.value.filterNot { it.id == id }
+        _vaultDocs.value = updated
+        repo.saveVaultDocs(updated)
+    }
+
+    // --- Real AES-256-GCM .pnav Backup ---
+    fun exportEncryptedBackup(password: String) {
+        if (password.length < 4) {
+            postBanner("Enter a passphrase (4+ chars) to encrypt")
+            return
+        }
+        val json = repo.exportAllAsJson()
+        val encrypted = VaultCrypto.encrypt(json.toByteArray(), password)
+        val outFile = File(getApplication<Application>().filesDir, "motoveyn_backup.pnav")
+        outFile.writeBytes(encrypted)
+        postBanner("Encrypted ${encrypted.size}B -> ${outFile.name}")
+    }
+
+    // --- Real Media Controls ---
+    fun togglePlayPause() = mediaController.togglePlayPause()
+    fun skipNextTrack() = mediaController.skipNext()
+    fun skipPrevTrack() = mediaController.skipPrevious()
+
+    // --- Real External Navigation Intents + Persisted History ---
+    fun launchExternalNavigation(query: String) {
+        val q = query.trim()
+        if (q.isBlank()) return
+        val dest = RecentDestination(UUID.randomUUID().toString(), q, "Opened in ${_settings.value.navProvider.label}")
+        val updatedRecents = (listOf(dest) + _recentDestinations.value.filterNot { it.name.equals(q, true) }).take(10)
+        _recentDestinations.value = updatedRecents
+        repo.saveRecentDestinations(updatedRecents)
+
+        val encoded = Uri.encode(q)
+        val uri = if (_settings.value.navProvider == NavProvider.WAZE) {
+            Uri.parse("https://waze.com/ul?q=$encoded&navigate=yes")
+        } else {
+            Uri.parse("google.navigation:q=$encoded&mode=d")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            getApplication<Application>().startActivity(intent)
+        }.onFailure {
+            postBanner("Install ${_settings.value.navProvider.label} to navigate")
+        }
+    }
+
+    // --- Real Emergency Dialer ---
+    fun dialEmergency(number: String) {
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
+    }
+
+    // --- Diagnostics Simulator (explicitly user-triggered test packets) ---
+    fun simulateTurn(maneuver: Maneuver, meters: Int, exit: Int = 0) {
+        bleManager.sendTurnByTurn(maneuver, meters, "Test Turn", exit, _settings.value.proximityBlinkUnder100m)
+        postBanner("Sent ${maneuver.label} (${meters}m) packet")
+    }
+
+    fun simulateWhatsAppCall() {
+        MotoveynNotificationListener.simulateCall("Test Caller", CallSource.WHATSAPP, bleManager)
+        postBanner("Sent test WhatsApp call packet")
+    }
+
+    fun answerCall() = MotoveynNotificationListener.answerLiveCall(bleManager)
+    fun declineCall() = MotoveynNotificationListener.declineLiveCall(bleManager)
+
+    fun postBanner(msg: String) { _statusBanner.value = msg }
+    fun clearBanner() { _statusBanner.value = null }
+}
