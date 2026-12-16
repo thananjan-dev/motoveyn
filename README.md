@@ -46,26 +46,26 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
   <table>
     <tr>
       <td align="center" width="33%">
-        <img src="assets/screenshots/home-dark.png" alt="Home Cockpit (OLED Dark)" width="230" /><br />
-        <sub><strong>Cockpit &middot; OLED Dark</strong></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/home-light.png" alt="Home Cockpit (Warm Light)" width="230" /><br />
-        <sub><strong>Cockpit &middot; Warm Light</strong></sub>
+        <img src="assets/screenshots/home-dark.png" alt="Home Cockpit" width="230" /><br />
+        <sub><strong>Cockpit</strong></sub>
       </td>
       <td align="center" width="33%">
         <img src="assets/screenshots/fuel-dark.png" alt="Fuel & Efficiency" width="230" /><br />
         <sub><strong>Fuel &amp; Efficiency</strong></sub>
       </td>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/garage-dark.png" alt="Garage & Maintenance" width="230" /><br />
+        <sub><strong>Garage &amp; Maintenance</strong></sub>
+      </td>
     </tr>
     <tr>
       <td align="center" width="33%">
-        <img src="assets/screenshots/garage-dark.png" alt="Garage & Maintenance" width="230" /><br />
-        <sub><strong>Garage &amp; Glovebox</strong></sub>
-      </td>
-      <td align="center" width="33%">
         <img src="assets/screenshots/service-log-dark.png" alt="Service Records" width="230" /><br />
         <sub><strong>Service Records</strong></sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/vault-dark.png" alt="Digital Glovebox" width="230" /><br />
+        <sub><strong>Digital Glovebox</strong></sub>
       </td>
       <td align="center" width="33%">
         <img src="assets/screenshots/settings-dark.png" alt="Settings & Currency" width="230" /><br />
