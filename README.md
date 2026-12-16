@@ -34,7 +34,7 @@
 
 Stock bike companion apps tend to feel sluggish, lock features behind accounts, or drop support for apps you actually use while riding. Motoveyn is a native Jetpack Compose rebuild inspired by [PulsarNav](https://github.com/nikhilmaity00/pulsarnav), written around the 2025 Bajaj Pulsar NS200 BS6 segmented LCD cluster and its OTC Engineering BLE protocol.
 
-Everything stays on your phone. No login screen, no cloud sync, no analytics, and no Google Maps API keys to pay for.
+Everything stays on your phone. No login screen, no cloud sync, and no analytics.
 
 ---
 
@@ -43,7 +43,7 @@ Everything stays on your phone. No login screen, no cloud sync, no analytics, an
 | Category | What it does |
 | :--- | :--- |
 | **Cluster BLE Bridge** | Connects directly to the NS200 OTC Engineering BLE service, sends keepalive heartbeats, and mirrors phone battery status to the instrument cluster. |
-| **Free Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`. Flashes the LCD turn indicator automatically when you are within 100 metres of a turn. |
+| **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`. Flashes the LCD turn indicator automatically when you are within 100 metres of a turn. |
 | **WhatsApp & Cellular Calls** | Shows incoming cellular and WhatsApp voice callers (`NAME (WA)`) on the bike cluster and hooks into notification actions so you can answer or decline from the handlebar. |
 | **Live Media Controls** | Connects to Android's active `MediaSession` (Spotify, YouTube Music, local players) for play, pause, and track skips directly from the cockpit card. |
 | **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **USD (`$`)**, **LKR (`Rs.`)**, and **INR (`₹`)**. |
@@ -105,6 +105,14 @@ To sign releases with your own production keystore instead of the default debug 
 - `KEY_PASSWORD`
 
 ---
+
+## Legal Notice & Disclaimer
+
+Motoveyn is an independent, open-source community project. It is **not affiliated with, endorsed by, sponsored by, or officially connected to** Bajaj Auto Ltd., OTC Engineering, Google LLC, Meta Platforms Inc. (WhatsApp), Waze, or any of their subsidiaries.
+
+- **Trademarks:** All brand names, model designations (including *Bajaj*, *Pulsar*, and *NS200*), and product names mentioned in this repository belong to their respective owners and are used strictly to describe compatibility.
+- **Clean-Room Interoperability:** This project contains no proprietary binaries, firmware, or copyrighted assets from any manufacturer. Protocol documentation is derived from independent clean-room interoperability research.
+- **Safety & Liability:** Do not interact with your phone while riding. Always keep your eyes on the road and follow local traffic laws. This software is provided "as is", without warranty of any kind, under the terms of the MIT License.
 
 ## Credits & License
 
