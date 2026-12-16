@@ -20,6 +20,8 @@
   <p>
     <a href="https://github.com/thananjan-dev/motoveyn/releases/latest">Download APK</a>
     &nbsp;&middot;&nbsp;
+    <a href="#screenshots">Screenshots</a>
+    &nbsp;&middot;&nbsp;
     <a href="#features">Features</a>
     &nbsp;&middot;&nbsp;
     <a href="#building-and-releasing">Build &amp; Release</a>
@@ -35,6 +37,43 @@
 Stock bike companion apps tend to feel sluggish, lock features behind accounts, or drop support for apps you actually use while riding. Motoveyn is a native Jetpack Compose rebuild inspired by [PulsarNav](https://github.com/nikhilmaity00/pulsarnav), written around the 2025 Bajaj Pulsar NS200 BS6 segmented LCD cluster and its OTC Engineering BLE protocol.
 
 Everything stays on your phone. No login screen, no cloud sync, and no analytics.
+
+---
+
+## Screenshots
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/home-dark.png" alt="Home Cockpit (OLED Dark)" width="230" /><br />
+        <sub><strong>Cockpit &middot; OLED Dark</strong></sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/home-light.png" alt="Home Cockpit (Warm Light)" width="230" /><br />
+        <sub><strong>Cockpit &middot; Warm Light</strong></sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/fuel-dark.png" alt="Fuel & Efficiency" width="230" /><br />
+        <sub><strong>Fuel &amp; Efficiency</strong></sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/garage-dark.png" alt="Garage & Maintenance" width="230" /><br />
+        <sub><strong>Garage &amp; Glovebox</strong></sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/service-log-dark.png" alt="Service Records" width="230" /><br />
+        <sub><strong>Service Records</strong></sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="assets/screenshots/settings-dark.png" alt="Settings & Currency" width="230" /><br />
+        <sub><strong>Settings &amp; Currency</strong></sub>
+      </td>
+    </tr>
+  </table>
+</div>
 
 ---
 
