@@ -291,13 +291,13 @@ fun HomeScreen(
                                 Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
                             }
                             Box(
-                                modifier = Modifier.size(38.dp).clip(CircleShape).background(if (colors.isDark) colors.accent else colors.inkPrimary).clickable { vm.togglePlayPause() },
+                                modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.accent).clickable { vm.togglePlayPause() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = "Play/Pause",
-                                    tint = if (colors.isDark) colors.onAccent else colors.onInkPrimary,
+                                    tint = colors.onAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -607,7 +607,7 @@ fun BleScannerScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Bluetooth is OFF", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB3261E))
-                    Text("Tap here to turn on Bluetooth on your OPPO F19 before scanning.", fontSize = 11.sp, color = Color(0xFF7A1C16))
+                    Text("Tap here to turn on Bluetooth before scanning.", fontSize = 11.sp, color = Color(0xFF7A1C16))
                 }
             }
         }
@@ -711,10 +711,10 @@ fun BleScannerScreen(
             Surface(
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { requestAndScan() },
                 shape = RoundedCornerShape(16.dp),
-                color = colors.inkPrimary
+                color = colors.accent
             ) {
                 Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(if (linkState == BleLinkState.SCANNING) "Rescan BLE" else "Start BLE Scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                    Text(if (linkState == BleLinkState.SCANNING) "Rescan BLE" else "Start BLE Scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                 }
             }
             if (linkState == BleLinkState.CONNECTED || linkState == BleLinkState.SCANNING) {

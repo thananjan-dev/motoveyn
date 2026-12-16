@@ -341,10 +341,10 @@ fun LogRefuelScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { vm.setFuelSortMode(m) },
                     shape = RoundedCornerShape(999.dp),
-                    color = if (sel) colors.inkPrimary else colors.bento
+                    color = if (sel) colors.accent else colors.bento
                 ) {
                     Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onInkPrimary else colors.inkPrimary)
+                        Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
                     }
                 }
             }
@@ -358,10 +358,10 @@ fun LogRefuelScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { vm.setFuelSortMode(m) },
                     shape = RoundedCornerShape(999.dp),
-                    color = if (sel) colors.inkPrimary else colors.bento
+                    color = if (sel) colors.accent else colors.bento
                 ) {
                     Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onInkPrimary else colors.inkPrimary)
+                        Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
                     }
                 }
             }
@@ -381,10 +381,10 @@ fun LogRefuelScreen(
                     onBack()
                 },
             shape = RoundedCornerShape(16.dp),
-            color = colors.inkPrimary
+            color = colors.accent
         ) {
             Box(modifier = Modifier.padding(vertical = 15.dp), contentAlignment = Alignment.Center) {
-                Text("Save Refuel Entry", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                Text("Save Refuel Entry", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
             }
         }
     }
@@ -723,14 +723,14 @@ fun ServiceLogScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { activeTab = idx },
                     shape = RoundedCornerShape(12.dp),
-                    color = if (sel) colors.inkPrimary else Color.Transparent
+                    color = if (sel) colors.accent else Color.Transparent
                 ) {
                     Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                         Text(
                             text = label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (sel) colors.onInkPrimary else colors.inkSecondary
+                            color = if (sel) colors.onAccent else colors.inkSecondary
                         )
                     }
                 }
@@ -835,10 +835,10 @@ fun ServiceLogScreen(
                         notesText = ""
                     },
                 shape = RoundedCornerShape(16.dp),
-                color = colors.inkPrimary
+                color = colors.accent
             ) {
                 Box(modifier = Modifier.padding(vertical = 15.dp), contentAlignment = Alignment.Center) {
-                    Text("Save ${selectedType.label} Record", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                    Text("Save ${selectedType.label} Record", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                 }
             }
         } else {
@@ -904,10 +904,10 @@ fun ServiceLogScreen(
                         onBack()
                     },
                 shape = RoundedCornerShape(16.dp),
-                color = colors.inkPrimary
+                color = colors.accent
             ) {
                 Box(modifier = Modifier.padding(vertical = 15.dp), contentAlignment = Alignment.Center) {
-                    Text("Save Maintenance Baseline", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                    Text("Save Maintenance Baseline", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                 }
             }
         }
@@ -1053,10 +1053,10 @@ fun DocumentVaultScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .clickable { docPicker.launch(arrayOf("application/pdf", "image/*")) },
                 shape = RoundedCornerShape(16.dp),
-                color = colors.inkPrimary
+                color = colors.accent
             ) {
                 Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                    Text("+ Upload PDF / Photo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                    Text("+ Upload PDF / Photo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                 }
             }
             Surface(

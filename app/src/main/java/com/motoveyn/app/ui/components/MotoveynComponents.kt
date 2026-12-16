@@ -447,13 +447,13 @@ fun AccentPill(
             .clip(RoundedCornerShape(999.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = RoundedCornerShape(999.dp),
-        color = if (useDark) colors.inkPrimary else colors.accent
+        color = colors.accent
     ) {
         Text(
             text = text,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (useDark) colors.onInkPrimary else colors.onAccent,
+            color = colors.onAccent,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
         )
     }

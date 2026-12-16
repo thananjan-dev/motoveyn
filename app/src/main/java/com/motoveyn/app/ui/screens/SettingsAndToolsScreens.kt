@@ -100,17 +100,17 @@ fun SettingsScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable { vm.setCurrency(opt) },
                             shape = RoundedCornerShape(16.dp),
-                            color = if (selected) colors.inkPrimary else colors.card,
-                            border = BorderStroke(1.dp, if (selected) colors.inkPrimary else colors.strokeSubtle)
+                            color = if (selected) colors.accent else colors.card,
+                            border = BorderStroke(1.dp, if (selected) colors.accent else colors.strokeSubtle)
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Text(opt.symbol, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (selected) colors.onInkPrimary else colors.inkPrimary)
-                                Text(opt.code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (selected) (if (colors.isDark) colors.onInkPrimary else colors.accent) else colors.inkPrimary)
-                                Text(opt.displayName, fontSize = 9.sp, color = if (selected) colors.onInkPrimary.copy(alpha = 0.72f) else colors.inkSecondary)
+                                Text(opt.symbol, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (selected) colors.onAccent else colors.inkPrimary)
+                                Text(opt.code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (selected) colors.onAccent else colors.inkPrimary)
+                                Text(opt.displayName, fontSize = 9.sp, color = if (selected) colors.onAccent.copy(alpha = 0.78f) else colors.inkSecondary)
                             }
                         }
                     }
@@ -136,7 +136,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Material You Dynamic Color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                     Text(
-                        if (settings.dynamicMaterialYou) "Active · Matches OPPO wallpaper accent" else "Using Terracotta default accent",
+                        if (settings.dynamicMaterialYou) "Active · Matches system wallpaper accent" else "Using Terracotta default accent",
                         fontSize = 11.sp,
                         color = colors.inkSecondary
                     )
@@ -157,7 +157,7 @@ fun SettingsScreen(
 
         MotoveynToggleRow(
             title = "OLED Dark Mode (AMOLED)",
-            subtitle = "Pure #000000 black for night riding on OPPO F19",
+            subtitle = "Pure #000000 black for night riding",
             checked = settings.oledDarkMode,
             onCheckedChange = { vm.toggleOledDarkMode() }
         )
