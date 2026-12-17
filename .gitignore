@@ -12,6 +12,8 @@ captures/
 local.properties
 *.jks
 *.keystore
+*.p12
+*.dpapi
 .impeccable/config.local.json
 
 # IDE & OS

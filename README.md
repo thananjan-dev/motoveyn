@@ -104,14 +104,15 @@ Every time you want to ship a new version:
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Commit and push to `main`.
 
-The [release workflow](.github/workflows/release-apk.yml) reads the new `versionName`, builds an installable APK, generates a SHA-256 checksum, tags `v<versionName>`, and publishes both files on the GitHub Releases page.
+The [release workflow](.github/workflows/release-apk.yml) tests and signs both APKs, checks the certificate and publishes checksums. An existing tag runs the signing checks without replacing the release.
 
-To sign releases with your own production keystore instead of the default debug key, add these repository secrets under **Settings &rarr; Secrets and variables &rarr; Actions**:
+- Android 9 and newer should use `motoveyn-vX.Y.Z.apk`. This APK includes the signing history for the original local installation.
+- Android 8 should use `motoveyn-vX.Y.Z-android8.apk`. This APK uses the same permanent release key, without key rotation.
+- Older GitHub releases used temporary keys. Android cannot update those installations with a different signing identity. Keep the installed app if an update is rejected. Uninstalling deletes local app data.
 
-- `ANDROID_KEYSTORE_BASE64` (base64-encoded `.jks` or `.keystore` file)
-- `KEYSTORE_PASSWORD`
-- `KEY_ALIAS`
-- `KEY_PASSWORD`
+Local Gradle release builds are unsigned. GitHub Actions uses `MOTOVEYN_KEYSTORE_BASE64` (PKCS12, alias `motoveyn`) and `MOTOVEYN_STORE_PASSWORD`. Keep an encrypted offline backup of the key and password. Restore the same secrets if missing. Generating a replacement key would break updates.
+
+The public certificate history in `.github/motoveyn.lineage` is required for the Android 9+ APK. The release signer SHA-256 fingerprint is `1b2c942908e5d4aa1452b7f2f21fa26d2626abc5e508175897803b1f28e38de8`. See [Android signing key rotation](https://developer.android.com/tools/apksigner) for details.
 
 ---
 

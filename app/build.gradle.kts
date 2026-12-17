@@ -12,7 +12,8 @@ android {
 
     defaultConfig {
         applicationId = "com.motoveyn.app"
-        minSdk = 26
+        // The APK with signing history uses v3, available since Android 9.
+        minSdk = if (providers.gradleProperty("withSigningHistory").isPresent) 28 else 26
         targetSdk = 37
         versionCode = 5
         versionName = "1.2.0"
@@ -22,27 +23,10 @@ android {
         }
     }
 
-    signingConfigs {
-        create("release") {
-            val ksPath = System.getenv("KEYSTORE_FILE")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                storeFile = file(ksPath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false
-            val ksPath = System.getenv("KEYSTORE_FILE")
-            signingConfig = if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            // Sign the aligned APK after building. Never fall back to a runner's debug key.
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
