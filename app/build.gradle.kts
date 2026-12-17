@@ -85,12 +85,12 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-// Package Bajaj's original offline without hosting a second PDF in the source repository.
-val manualAssets = layout.buildDirectory.dir("generated/ownerManual")
+// Package DPMC's original offline without hosting a second PDF in the source repository.
+val manualAssets = layout.buildDirectory.dir("generated/dpmcOwnerManual")
 val prepareOwnerManual = tasks.register("prepareOwnerManual") {
-    val source = "https://cdn.bajajauto.com/-/media/Assets/bajajauto/customer-service/owners-manual/Owners-Manual-Pdf/Pulsar-NS200.pdf"
-    val sha256 = "59ec13fe49bbfe00bd73c870f9937bba51053d96670884292c5d78b0f67cfff7"
-    val pdf = manualAssets.map { it.file("ns200-71120193.pdf") }
+    val source = "https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf"
+    val sha256 = "dd57ca5be7a4addb1726b1a835ee46ce6155e626cd7cbe3da9975e511bf2ccf6"
+    val pdf = manualAssets.map { it.file("ns200-dpmc-2025.pdf") }
     inputs.property("source", source)
     inputs.property("sha256", sha256)
     outputs.file(pdf)
@@ -104,7 +104,7 @@ val prepareOwnerManual = tasks.register("prepareOwnerManual") {
                 readTimeout = 90000
             }
             val bytes = connection.getInputStream().use { it.readBytes() }
-            check(valid(bytes)) { "Bajaj PDF changed. Verify the edition before updating its checksum." }
+            check(valid(bytes)) { "DPMC PDF changed. Verify the edition before updating its checksum." }
             file.parentFile.mkdirs()
             file.writeBytes(bytes)
         }

@@ -41,9 +41,8 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val MANUAL = "ns200-71120193.pdf"
-private const val SOURCE = "https://cdn.bajajauto.com/-/media/Assets/bajajauto/customer-service/owners-manual/Owners-Manual-Pdf/Pulsar-NS200.pdf"
-private const val LCD_REFERENCE = "https://cdn.bajajauto.com/-/media/assets/bajajauto/customer-service/owners-manual/owners-manual-pdf/om-for-website/pulsar_ns200_single-channel_om.pdf#page=12"
+private const val MANUAL = "ns200-dpmc-2025.pdf"
+private const val SOURCE = "https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf"
 
 private fun renderPage(context: Context, number: Int): Bitmap {
     val file = File(context.cacheDir, MANUAL)
@@ -94,23 +93,23 @@ fun OwnerManualScreen(onBack: () -> Unit) {
     WarmScreenShell(
         greetTop = "Owner’s", greetSub = "manual",
         topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack, topIcon1Desc = "Back", onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.OpenInBrowser, topIcon2Desc = "Open original PDF on Bajaj’s site",
+        topIcon2 = Icons.Rounded.OpenInBrowser, topIcon2Desc = "Open original PDF on DPMC’s site",
         onTopIcon2 = { openSource(SOURCE) }
     ) {
         Text("NS200 BS6 · Dual-channel ABS", color = colors.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text(
-            "Bajaj Auto · February 2023 · 71120193\nThis edition predates the Bluetooth display. Your 2,500 km app reminder is a custom interval.",
+            "DPMC Sri Lanka · May 2025 · Bluetooth LCD\nYour 2,500 km app reminder is a custom interval.",
             color = colors.inkSecondary, fontSize = 12.sp
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            listOf("Cover" to 1, "Specs" to 5, "ABS" to 14, "Service" to 40, "Oil" to 31, "Tyres" to 32).forEach { (label, start) ->
+            listOf("Cover" to 1, "Specs" to 4, "LCD" to 8, "ABS" to 20, "Service" to 37).forEach { (label, start) ->
                 TextButton(onClick = { page = start }) { Text(label) }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (page > 1) page-- }, enabled = page > 1) { Text("Prev") }
-            Text("$page / 56", color = colors.inkPrimary)
-            TextButton(onClick = { if (page < 56) page++ }, enabled = page < 56) { Text("Next") }
+            Text("$page / 45", color = colors.inkPrimary)
+            TextButton(onClick = { if (page < 45) page++ }, enabled = page < 45) { Text("Next") }
             TextButton(onClick = { zoom = !zoom }) { Text(if (zoom) "Fit" else "Zoom") }
         }
         val image = bitmap
@@ -124,10 +123,10 @@ fun OwnerManualScreen(onBack: () -> Unit) {
         } else {
             Text(if (failed) "Could not read this page. Open the original PDF above." else "Loading page…", color = colors.inkSecondary)
         }
-        Text(
-            "For Bluetooth display controls, see pages 12–24 of the 2025 single-channel edition. Its braking instructions do not apply to dual-channel bikes.",
-            color = colors.inkSecondary, fontSize = 12.sp
-        )
-        TextButton(onClick = { openSource(LCD_REFERENCE) }) { Text("2025 LCD reference online") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("Bluetooth" to 10, "Oil" to 29, "Tyres" to 30, "Notes" to 45).forEach { (label, start) ->
+                TextButton(onClick = { page = start }) { Text(label) }
+            }
+        }
     }
 }
