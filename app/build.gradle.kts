@@ -15,8 +15,8 @@ android {
         // The APK with signing history uses v3, available since Android 9.
         minSdk = if (providers.gradleProperty("withSigningHistory").isPresent) 28 else 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 8
+        versionName = "1.2.3"
 
         vectorDrawables {
             useSupportLibrary = true

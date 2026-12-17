@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motoveyn · Service draft</title>
+<style>
+*{box-sizing:border-box}body{--bg:#efeee9;--panel:#fffefa;--ink:#222520;--soft:#575d62;--border:#d9dbd6;--blue:#1757c8;--tint:#eaf0ff;margin:auto;background:var(--bg);color:var(--ink);max-width:1060px;padding:4vw;font:16px/1.5 system-ui}
+body.dark{--bg:#101112;--panel:#1e2022;--ink:#f7f5ee;--soft:#bec2c5;--border:#424447;--blue:#a1c3ff;--tint:#1e3358;color-scheme:dark}
+header,nav,.line{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{border-bottom:1px solid var(--border);padding-bottom:16px}
+main{display:grid;grid-template-columns:1fr minmax(350px,410px);gap:6vw;margin-top:38px}
+h1{font-size:clamp(34px,4vw,52px);line-height:1.07;letter-spacing:-.04em;margin:16px 0}
+h2,h3,p{margin:0 0 10px}p,small{color:var(--soft)}small{font-size:14px}h3{font-size:17px;margin-top:22px}
+article{border:1px solid var(--border);border-radius:28px;padding:24px;background:var(--panel);align-self:start}
+input,select,button{font:inherit;color:inherit;border:1px solid var(--border);background:transparent;border-radius:14px;padding:11px 13px}
+button,summary{cursor:pointer;font-weight:600}button{font-size:14px;color:var(--blue)}
+button:hover,button[aria-pressed=true],aside{background:var(--tint);color:var(--blue)}
+input,select{display:block;width:100%;margin:5px 0;background:var(--panel)}
+label,summary{font-size:15px;display:block;margin-top:15px}summary{display:list-item}
+nav{margin-bottom:20px}nav button{flex:1}aside{margin-top:18px;padding:14px;border-radius:14px;font-size:15px}
+strong{display:block}#save{width:100%;background:var(--blue);color:var(--panel);margin-top:16px;font-size:16px}
+@media(max-width:760px){main{grid-template-columns:1fr;margin:18px auto;max-width:470px}article{padding:18px}}
+</style>
+<header><b>Motoveyn &nbsp; / &nbsp; Garage</b><button id="theme">Dark mode</button></header>
+<main><section><small>DESIGN DRAFT &nbsp; · &nbsp; NS200 BS6</small>
+<h1>One place to log a service</h1>
+<p>Today, first-time riders can land on five mileage fields when they just want to record a visit. The proposed Garage opens the service form immediately.</p>
+<h3>1 &nbsp; Log the work</h3><p>Start with today and the bike’s current reading. Choose the work, adjust the date or mileage if needed, then save once. Keep cost and notes optional.</p>
+<h3>2 &nbsp; Reuse bike setup</h3><p>If the last service is known, show the next service in Garage. Otherwise offer “Set last service” or “Skip for now”. Ask only for type and mileage. This sets reminders without creating a service visit.</p>
+<h3>3 &nbsp; Keep individual reminders separate</h3><p>Tap Chain, Oil or Air filter in Garage to update just that item. Leave unknown readings blank. Keep older visits in history without moving the schedule backwards.</p>
+<h3>Before shipping</h3><p>Check skipped setup, partial records, overdue reminders, backdated visits and restored history in both themes. Keep all existing records.</p>
+<small>Try the sample on this page. Nothing is saved to your bike.</small></section>
+<article><nav><button id="log" aria-pressed="true">Log service</button><button id="last" aria-pressed="false">Set last service</button></nav>
+<h2 id="heading">Log service</h2><div class="line"><small>Current odometer</small><b>6,240 km</b></div>
+<form id="demo">
+<label>Service type<select id="kind"><option>Normal</option><option>Full</option></select></label>
+<label id="when">Service date<input type="date" id="day" required></label>
+<label>Odometer at service (km)<input type="number" id="km" min="0" max="6240" required value="6240"></label>
+<details id="extras"><summary>Add cost or notes</summary><label>Cost (Rs.)<input type="number" min="0" step=".01"></label><label>Notes<input></label></details>
+<aside aria-live="polite" id="next"></aside>
+<button id="save">Save service</button></form>
+<button id="skip" hidden style="width:100%;margin-top:10px">Skip for now</button>
+</article></main>
+<script>
+const el=id=>document.getElementById(id),today=new Date(),km=el('km'),kind=el('kind')
+el('day').max=el('day').value=new Date(today-today.getTimezoneOffset()*60000).toISOString().slice(0,10)
+function preview(){
+ const n=km.valueAsNumber,due=n+2500,left=due-6240
+ el('next').textContent=km.validity.valid?
+ (kind.value==='Full'?'Normal':'Full')+' service at '+due.toLocaleString('en-US')+' km · '+(left===0?'Due now':Math.abs(left).toLocaleString('en-US')+' km '+(left>0?'remaining':'overdue')):'Enter a reading from 0 to 6,240 km.'
+}
+function switchMode(last){
+ el('heading').textContent=last?'Set last service':'Log service'
+ el('log').setAttribute('aria-pressed',!last)
+ el('last').setAttribute('aria-pressed',last)
+ el('when').hidden=el('extras').hidden=el('day').disabled=last
+ el('when').style.display=last?'none':'block'
+ el('skip').hidden=!last
+ el('save').textContent=last?'Set reminder':'Save service'
+ km.value=last?5000:6240
+ kind.selectedIndex=last?1:0
+ preview()
+}
+el('last').onclick=()=>switchMode(true)
+el('log').onclick=el('skip').onclick=()=>switchMode(false)
+el('demo').oninput=preview
+el('demo').onsubmit=e=>{e.preventDefault();preview();el('next').prepend('Preview only · ')}
+el('theme').onclick=()=>el('theme').textContent=document.body.classList.toggle('dark')?'Light mode':'Dark mode'
+preview()
+</script></html>

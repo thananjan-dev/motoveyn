@@ -46,9 +46,9 @@ object VaultCrypto {
         return cipher.doFinal(cipherText)
     }
 
-    private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
+    internal fun deriveKey(password: String, salt: ByteArray, rounds: Int = ITERATIONS): SecretKeySpec {
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(password.toCharArray(), salt, ITERATIONS, KEY_BITS)
+        val spec = PBEKeySpec(password.toCharArray(), salt, rounds, KEY_BITS)
         return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 }

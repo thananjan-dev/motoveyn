@@ -45,7 +45,7 @@ class MotoveynWidgetProvider : AppWidgetProvider() {
                     val kind = next.type.label.substringBefore(" ")
                     if (next.remainingKm <= 0) "$kind due" else "$kind ${next.remainingKm} km"
                 }
-                settings.lastChainLubeOdoKm < 0 -> "Set up"
+                settings.lastChainLubeOdoKm < 0 -> "No service yet"
                 settings.chainLubeKmSince >= 500 -> "Chain DUE"
                 settings.lastEngineOilOdoKm >= 0 && settings.engineOilKmSince >= 5000 -> "Oil DUE"
                 else -> "Chain ${(500 - settings.chainLubeKmSince).coerceAtLeast(0)}km"

@@ -19,7 +19,9 @@ import com.motoveyn.app.BuildConfig
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
-import com.motoveyn.app.data.VaultCrypto
+import com.motoveyn.app.data.MotoveynBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.motoveyn.app.media.RealMediaController
 import com.motoveyn.app.model.ActiveCallState
 import com.motoveyn.app.model.AppSettingsState
@@ -49,7 +51,8 @@ import com.motoveyn.app.service.ReminderNotifier
 import com.motoveyn.app.tracking.LiveRideStatus
 import com.motoveyn.app.tracking.RideAndParkingManager
 import com.motoveyn.app.widget.MotoveynWidgetProvider
-import kotlin.math.roundToInt
+import com.motoveyn.app.model.afterServiceChange
+import com.motoveyn.app.model.recalculateMaintenance
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -127,22 +130,8 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         bleManager.onHandlebarLongPressNoCall = { skipNextTrack() }
         bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
 
-        // Wire Auto Ride Logger + Auto Parking Pin to real BLE connect/disconnect events
-        bleManager.onBikeConnectedCallback = {
-            rideManager.onBikeConnected()
-            MotoveynWidgetProvider.requestRefresh(getApplication())
-        }
-        bleManager.onBikeDisconnectedCallback = {
-            rideManager.onBikeDisconnected()
-            MotoveynWidgetProvider.requestRefresh(getApplication())
-        }
         rideManager.onTripCompleted = { trip ->
-            val addedKm = trip.distanceKm.roundToInt()
-            if (addedKm > 0) {
-                updateSettings { s ->
-                    recalculateMaintenance(s.copy(odometerKm = s.odometerKm + addedKm), _serviceRecords.value)
-                }
-            }
+            _settings.value = repo.loadSettings()
             MotoveynWidgetProvider.requestRefresh(getApplication())
             postBanner("Ride logged: ${"%.1f".format(trip.distanceKm)} km (${trip.durationMin} min)")
         }
@@ -262,7 +251,11 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         postBanner("Ride removed from history")
     }
 
-    fun toggleAutoRideLogging() = updateSettings { it.copy(autoRideLoggingEnabled = !it.autoRideLoggingEnabled) }
+    fun toggleAutoRideLogging() {
+        updateSettings { it.copy(autoRideLoggingEnabled = !it.autoRideLoggingEnabled) }
+        if (!_settings.value.autoRideLoggingEnabled) rideManager.finishRideIfRecording()
+        bleManager.refreshRideService()
+    }
     fun toggleAutoParkingPin() = updateSettings { it.copy(autoParkingPinEnabled = !it.autoParkingPinEnabled) }
 
     // --- Auto Parking Pin & Tyre Pressure ---
@@ -319,102 +312,46 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         postBanner("Maintenance interval reset")
     }
 
-    /**
-     * One-time or anytime baseline setup: lets the rider enter their current NS200 odometer
-     * and the odometer reading of their last Chain Lube, Engine Oil, and Air Filter service.
-     */
-    fun saveServiceBaseline(
-        currentOdoKm: Int,
-        serviceBaselineKm: Int,
-        baselineWasFull: Boolean,
-        lastChainOdoKm: Int?,
-        lastOilOdoKm: Int?,
-        lastAirFilterOdoKm: Int?
-    ) {
-        if (currentOdoKm < 0) {
-            postBanner("Enter a valid current odometer reading")
-            return
-        }
-        updateSettings { s ->
-            val updated = s.copy(
-                odometerKm = currentOdoKm,
-                serviceBaselineKm = serviceBaselineKm,
-                baselineWasFull = baselineWasFull,
-                lastChainLubeOdoKm = lastChainOdoKm ?: s.lastChainLubeOdoKm,
-                lastEngineOilOdoKm = lastOilOdoKm ?: s.lastEngineOilOdoKm,
-                lastAirFilterOdoKm = lastAirFilterOdoKm ?: s.lastAirFilterOdoKm
-            )
-            recalculateMaintenance(updated, _serviceRecords.value)
-        }
+    fun saveServiceBaseline(km: Int, full: Boolean) {
+        if (km !in 0.._settings.value.odometerKm) return
+        updateSettings { it.copy(serviceBaselineKm = km, baselineWasFull = full, manualBaseline = true) }
         postBanner("Service baseline updated")
     }
 
-    /**
-     * Logs a real service record (Chain Lube, Engine Oil, Air Filter, Full Service, or Other)
-     * and automatically recalculates Chain Lube, Engine Oil, and Air Filter intervals.
-     */
+    fun useServiceHistory() {
+        updateSettings { it.copy(serviceBaselineKm = -1, manualBaseline = false) }
+        postBanner("Using service history")
+    }
+
+    private fun changeService(removed: ServiceRecord?, added: ServiceRecord?) {
+        val records = (listOfNotNull(added) + _serviceRecords.value.filterNot { it.id == removed?.id })
+            .sortedByDescending { it.odometerKm }
+        val settings = _settings.value.afterServiceChange(records, removed, added)
+        repo.saveServiceRecords(records, settings)
+        _serviceRecords.value = records
+        _settings.value = settings
+        MotoveynWidgetProvider.requestRefresh(getApplication())
+    }
+
     fun addServiceRecord(
         type: ServiceType,
         serviceDate: LocalDate?,
         odometerKm: Int,
         cost: Double,
-        notes: String
+        notes: String,
+        editingId: String? = null
     ) {
-        if (odometerKm < 0) {
-            postBanner("Enter a valid odometer reading")
-            return
-        }
+        if (odometerKm < 0 || cost < 0 || !cost.isFinite()) return
+        val previous = editingId?.let { id -> _serviceRecords.value.firstOrNull { it.id == id } ?: return }
         val record = ServiceRecord.logged(type, serviceDate, odometerKm, cost, notes)
-        val updatedRecords = (listOf(record) + _serviceRecords.value).sortedByDescending { it.odometerKm }
-        _serviceRecords.value = updatedRecords
-        repo.saveServiceRecords(updatedRecords)
-
-        updateSettings { s ->
-            val newOdo = maxOf(s.odometerKm, odometerKm)
-            recalculateMaintenance(s.copy(odometerKm = newOdo), updatedRecords)
-        }
-        postBanner("${type.label} logged at ${"%,d".format(odometerKm)} km")
+        changeService(previous, if (previous == null) record else record.copy(id = previous.id))
+        postBanner(if (previous == null) "${type.label} logged at ${"%,d".format(odometerKm)} km" else "Service updated")
     }
 
     fun deleteServiceRecord(id: String) {
-        val removed = _serviceRecords.value.firstOrNull { it.id == id }
-        val updatedRecords = _serviceRecords.value.filterNot { it.id == id }
-        _serviceRecords.value = updatedRecords
-        repo.saveServiceRecords(updatedRecords)
-        updateSettings { s ->
-            val cleared = if (removed != null) {
-                s.copy(
-                    lastChainLubeOdoKm = if (s.lastChainLubeOdoKm == removed.odometerKm && (removed.type == ServiceType.CHAIN_LUBE || removed.type == ServiceType.FULL_SERVICE)) -1 else s.lastChainLubeOdoKm,
-                    lastEngineOilOdoKm = if (s.lastEngineOilOdoKm == removed.odometerKm && (removed.type == ServiceType.ENGINE_OIL || removed.type == ServiceType.FULL_SERVICE)) -1 else s.lastEngineOilOdoKm,
-                    lastAirFilterOdoKm = if (s.lastAirFilterOdoKm == removed.odometerKm && (removed.type == ServiceType.AIR_FILTER || removed.type == ServiceType.FULL_SERVICE)) -1 else s.lastAirFilterOdoKm
-                )
-            } else s
-            recalculateMaintenance(cleared, updatedRecords)
-        }
+        val removed = _serviceRecords.value.firstOrNull { it.id == id } ?: return
+        changeService(removed, null)
         postBanner("Service record removed")
-    }
-
-    private fun recalculateMaintenance(s: AppSettingsState, records: List<ServiceRecord>): AppSettingsState {
-        val recChain = records.filter { it.type == ServiceType.CHAIN_LUBE || it.type == ServiceType.FULL_SERVICE }.maxOfOrNull { it.odometerKm } ?: -1
-        val recOil = records.filter { it.type == ServiceType.ENGINE_OIL || it.type == ServiceType.FULL_SERVICE }.maxOfOrNull { it.odometerKm } ?: -1
-        val recAir = records.filter { it.type == ServiceType.AIR_FILTER || it.type == ServiceType.FULL_SERVICE }.maxOfOrNull { it.odometerKm } ?: -1
-
-        val lastChain = maxOf(s.lastChainLubeOdoKm, recChain)
-        val lastOil = maxOf(s.lastEngineOilOdoKm, recOil)
-        val lastAir = maxOf(s.lastAirFilterOdoKm, recAir)
-
-        val chainSince = if (lastChain >= 0) (s.odometerKm - lastChain).coerceAtLeast(0) else 0
-        val oilSince = if (lastOil >= 0) (s.odometerKm - lastOil).coerceAtLeast(0) else 0
-        val airSince = if (lastAir >= 0) (s.odometerKm - lastAir).coerceAtLeast(0) else 0
-
-        return s.copy(
-            lastChainLubeOdoKm = lastChain,
-            lastEngineOilOdoKm = lastOil,
-            lastAirFilterOdoKm = lastAir,
-            chainLubeKmSince = chainSince,
-            engineOilKmSince = oilSince,
-            airFilterKmSince = airSince
-        )
     }
 
     // --- Real Persisted Fuel Logs ---
@@ -495,9 +432,20 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         postBanner("Stored '$title' in Document Vault")
     }
 
-    fun renameVaultDocument(docId: String, title: String) {
+    fun editVaultDocument(docId: String, title: String, replacement: Uri?) {
         if (title.isBlank()) return
-        val updated = _vaultDocs.value.map { if (it.id == docId) it.renamed(title) else it }
+        if (replacement != null) {
+            try {
+                getApplication<Application>().contentResolver.takePersistableUriPermission(
+                    replacement, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+                return postBanner("Cannot keep access to this file. Choose another copy.")
+            }
+        }
+        val updated = _vaultDocs.value.map {
+            if (it.id == docId) it.renamed(title).copy(uriString = replacement?.toString() ?: it.uriString) else it
+        }
         _vaultDocs.value = updated
         repo.saveVaultDocs(updated)
     }
@@ -533,83 +481,100 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         repo.saveVaultDocs(updated)
     }
 
-    // --- Real AES-256-GCM .pnav Backup Export (Downloads + Share Sheet) & Restore ---
-    fun exportEncryptedBackup(password: String) {
-        if (password.length < 4) {
-            postBanner("Enter a passphrase (4+ chars) to encrypt")
-            return
-        }
-        val ctx = getApplication<Application>()
-        val json = repo.exportAllAsJson()
-        val encrypted = VaultCrypto.encrypt(json.toByteArray(Charsets.UTF_8), password)
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val fileName = "motoveyn_backup_$stamp.pnav"
+    private val _backupBusy = MutableStateFlow(false)
+    val backupBusy = _backupBusy.asStateFlow()
 
-        // Save persistent copy to Downloads/Motoveyn/
-        var savedToDownloads = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Motoveyn")
-                }
-                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(encrypted) }
-                    savedToDownloads = true
-                }
-            }
-        }
-
-        // Write to cacheDir/logs/ and open Android Share sheet via FileProvider
-        runCatching {
-            val dir = File(ctx.cacheDir, "logs").apply { mkdirs() }
-            val shareFile = File(dir, fileName).apply { writeBytes(encrypted) }
-            val shareUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", shareFile)
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/octet-stream"
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                putExtra(Intent.EXTRA_SUBJECT, "Motoveyn Encrypted Backup ($stamp)")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            ctx.startActivity(Intent.createChooser(sendIntent, "Share Encrypted .pnav Backup").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-        }
-
-        postBanner(
-            if (savedToDownloads) "Encrypted (${encrypted.size}B) → Downloads/Motoveyn/$fileName"
-            else "Encrypted ${encrypted.size}B → Ready to share"
-        )
+    fun setPetrolPrice(price: Double) {
+        if (price in 0.01..99999.99) updateSettings { it.copy(petrolPriceLkr = price) }
     }
 
-    fun importEncryptedBackup(uri: Uri, password: String) {
-        if (password.length < 4) {
-            postBanner("Enter the backup passphrase (4+ chars) first")
-            return
+    private fun backupTask(password: String, operation: suspend (Application) -> String) {
+        if (password.length < 4) return postBanner("Enter a passphrase of at least 4 characters")
+        if (!_backupBusy.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                postBanner(operation(getApplication()))
+            } catch (missing: MotoveynBackup.MissingDocument) {
+                postBanner("Backup stopped. Reattach ${missing.title} in the vault.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                postBanner("Backup failed. Check the file, passphrase and free space.")
+            } finally {
+                _backupBusy.value = false
+            }
         }
-        val ctx = getApplication<Application>()
-        val ok = runCatching {
-            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching false
-            val plain = VaultCrypto.decrypt(bytes, password).toString(Charsets.UTF_8)
-            repo.importAllFromJson(plain)
-        }.getOrDefault(false)
+    }
 
-        if (ok) {
-            _settings.value = repo.loadSettings()
-            _fuelEntries.value = repo.loadFuelEntries()
-            _serviceRecords.value = repo.loadServiceRecords()
-            _repairTasks.value = repo.loadRepairTasks()
-            _vaultDocs.value = repo.loadVaultDocs()
-            _recentDestinations.value = repo.loadRecentDestinations()
-            _tyrePressure.value = repo.loadTyrePressure()
-            rideManager.reloadFromRepo()
-            MotoveynWidgetProvider.requestRefresh(ctx)
-            postBanner("Backup decrypted & restored!")
-        } else {
-            postBanner("Restore failed — wrong passphrase or invalid .pnav file")
+    fun exportEncryptedBackup(password: String) = backupTask(password) { ctx ->
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val file = File(File(ctx.cacheDir, "logs"), "motoveyn_backup_$stamp.pnav")
+        val saved = withContext(Dispatchers.IO) {
+            file.parentFile?.mkdirs()
+            try {
+                file.outputStream().buffered().use { MotoveynBackup(ctx).export(it, password) }
+            } catch (failure: Exception) {
+                file.delete()
+                throw failure
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) false else runCatching {
+                val resolver = ctx.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "Download/Motoveyn")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+                try {
+                    checkNotNull(resolver.openOutputStream(uri)).use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    }
+                    check(resolver.update(uri, ContentValues().apply {
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                    }, null, null) == 1)
+                    true
+                } catch (failure: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw failure
+                }
+            }.getOrDefault(false)
         }
+        val shared = runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(send, "Share encrypted backup").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }.isSuccess
+        when {
+            saved -> "Backup saved in Downloads/Motoveyn"
+            shared -> "Choose where to save the backup"
+            else -> "Could not save or share the backup"
+        }
+    }
+
+    fun importEncryptedBackup(uri: Uri, password: String) = backupTask(password) { ctx ->
+        if (liveRide.value.isRecording) return@backupTask "Finish your ride before restoring"
+        val legacy = withContext(Dispatchers.IO) {
+            checkNotNull(ctx.contentResolver.openInputStream(uri)).use {
+                MotoveynBackup(ctx).restore(it, password) { !liveRide.value.isRecording }
+            }
+        }
+        rideManager.reloadFromRepo()
+        _settings.value = repo.loadSettings()
+        _fuelEntries.value = repo.loadFuelEntries()
+        _serviceRecords.value = repo.loadServiceRecords()
+        _repairTasks.value = repo.loadRepairTasks()
+        _vaultDocs.value = repo.loadVaultDocs()
+        _recentDestinations.value = repo.loadRecentDestinations()
+        _tyrePressure.value = repo.loadTyrePressure()
+        bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
+        MotoveynWidgetProvider.requestRefresh(ctx)
+        if (legacy) "Restored older backup. Vault files may need relinking." else "Backup restored"
     }
 
     // --- Real Media Controls ---
@@ -670,6 +635,9 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             appendLine("Listener  : connected=${MotoveynNotificationListener.listenerConnected.value}")
             appendLine("Live Nav  : active=${nav.isActive} provider=${nav.provider.label} maneuver=${nav.maneuver.name} dist=${nav.distanceMeters}m blink=${nav.isBlinkingUnder100m}")
             appendLine("Settings  : cluster=${_settings.value.clusterMode.label} blink100m=${_settings.value.proximityBlinkUnder100m}")
+            appendLine()
+            appendLine("--- Saved ride and navigation diagnostics ---")
+            com.motoveyn.app.data.RideDiagnostics.history(ctx).forEach { appendLine(it) }
             appendLine()
             appendLine("--- Captured BLE & Protocol Frames (${logs.size}) ---")
             if (logs.isEmpty()) {

@@ -14,6 +14,13 @@ import com.motoveyn.app.model.NavProvider
 import com.motoveyn.app.model.NavigationState
 import com.motoveyn.app.protocol.AlertType
 import com.motoveyn.app.protocol.CallState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,15 +114,29 @@ class MotoveynNotificationListener : NotificationListenerService() {
         }
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mapsIcons by lazy { MapsIcons(applicationContext) }
+    private var activeKey: String? = null
+    private var pending: Job? = null
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         _listenerConnected.value = true
         MotoveynBleManager.getInstance(applicationContext)
             .logDiagnostic("NOTIF", "NOTIFICATION LISTENER CONNECTED")
+        runCatching { activeNotifications }.getOrNull()?.filter {
+            it.packageName == GMAPS_PKG || it.packageName == WAZE_PKG
+        }?.sortedBy { it.postTime }?.forEach { onNotificationPosted(it) }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        pending?.cancel()
         _listenerConnected.value = false
         MotoveynBleManager.getInstance(applicationContext)
             .logDiagnostic("NOTIF", "NOTIFICATION LISTENER DISCONNECTED", true)
@@ -128,7 +149,12 @@ class MotoveynNotificationListener : NotificationListenerService() {
         val ble = MotoveynBleManager.getInstance(applicationContext)
 
         when {
-            pkg == GMAPS_PKG || pkg == WAZE_PKG -> handleNavigationNotification(pkg, notif, extras, ble)
+            pkg == GMAPS_PKG || pkg == WAZE_PKG -> {
+                if (!isNavigationNotification(notif, extras)) return
+                activeKey = sbn.key
+                pending?.cancel()
+                pending = scope.launch { handleNavigationNotification(pkg, notif, extras, ble) }
+            }
             pkg == WHATSAPP_PKG || pkg == WHATSAPP_BIZ_PKG -> handleWhatsAppNotification(notif, extras, ble)
             pkg == TELEGRAM_PKG || pkg == TELEGRAM_WEB_PKG -> handleChatAlert(notif, extras, ble, isSms = false, isTelegram = true)
             pkg in SMS_PKGS -> handleChatAlert(notif, extras, ble, isSms = true, isTelegram = false)
@@ -140,13 +166,12 @@ class MotoveynNotificationListener : NotificationListenerService() {
         val ble = MotoveynBleManager.getInstance(applicationContext)
         when (pkg) {
             GMAPS_PKG, WAZE_PKG -> {
-                val notif = sbn.notification
-                val extras = notif?.extras
-                if (notif != null && extras != null && isNavigationNotification(notif, extras)) {
-                    if (_liveNav.value.isActive) {
-                        _liveNav.value = NavigationState(isActive = false, provider = _liveNav.value.provider)
-                        ble.stopNavigation()
-                    }
+                if (activeKey != sbn.key) return
+                activeKey = null
+                pending?.cancel()
+                if (_liveNav.value.isActive) {
+                    clearLiveNav()
+                    ble.stopNavigation()
                 }
             }
 
@@ -159,14 +184,12 @@ class MotoveynNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun handleNavigationNotification(
+    private suspend fun handleNavigationNotification(
         pkg: String,
         notif: Notification,
         extras: Bundle,
         ble: MotoveynBleManager
     ) {
-        if (!isNavigationNotification(notif, extras)) return
-
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
@@ -181,7 +204,8 @@ class MotoveynNotificationListener : NotificationListenerService() {
             ?: extras.getCharSequence("android.ongoingActivityNoti.nowbarSecondaryInfo")?.toString()?.trim()
             ?: ""
 
-        if (title.isBlank() && text.isBlank() && subText.isBlank() && primaryInfo.isBlank() && secondaryInfo.isBlank()) {
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString(" ").orEmpty()
+        if (listOf(title, text, subText, bigText, lines, primaryInfo, secondaryInfo).all { it.isBlank() }) {
             return
         }
         if (title.isEmpty() && subText.isEmpty() && text.contains("rerout", ignoreCase = true)) {
@@ -193,7 +217,9 @@ class MotoveynNotificationListener : NotificationListenerService() {
         if (stepMeters < 0) stepMeters = parseDistanceMeters(title)
         if (stepMeters < 0) stepMeters = parseDistanceMeters(text)
         if (stepMeters < 0) stepMeters = parseDistanceMeters(bigText)
-        if (stepMeters < 0) stepMeters = 0
+        if (stepMeters < 0) stepMeters = parseDistanceMeters(lines)
+        val hasStep = stepMeters >= 0
+        if (!hasStep) stepMeters = 0
 
         // 2. Total remaining distance in metres
         var totalMeters = parseDistanceMeters(subText)
@@ -205,10 +231,19 @@ class MotoveynNotificationListener : NotificationListenerService() {
         if (totalMeters < 0) totalMeters = stepMeters
 
         // 3. Maneuver + Roundabout Exit
-        val combined = "$title $text $bigText $subText $primaryInfo $secondaryInfo".lowercase()
-        val maneuver = parseManeuver(combined, stepMeters)
+        val combined = "$primaryInfo $title $text $bigText $lines $secondaryInfo".lowercase()
+        val instruction = Direction.fromText(combined, if (hasStep) stepMeters else -1)
+        val icon = if (pkg == GMAPS_PKG) withContext(Dispatchers.Default) {
+            mapsIcons.recognize(notif.getLargeIcon()) ?: mapsIcons.recognize(notif.smallIcon)
+        } else null
+        val maneuver = icon ?: instruction ?: Maneuver.UNKNOWN
+        val source = when {
+            icon != null -> "icon"
+            instruction != null -> "text"
+            else -> "unknown"
+        }
         val roundaboutExit = if (maneuver == Maneuver.ROUNDABOUT_LEFT || maneuver == Maneuver.ROUNDABOUT_RIGHT) {
-            parseRoundaboutExit(combined).coerceAtLeast(1)
+            parseRoundaboutExit(combined)
         } else {
             0
         }
@@ -224,7 +259,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
         val etaLabel = "%d:%02d %s".format(etaHour12, etaMinute, if (isPm) "PM" else "AM")
 
         val settings = MotoveynRepository(applicationContext).loadSettings()
-        val enableBlink = settings.proximityBlinkUnder100m
+        val enableBlink = settings.proximityBlinkUnder100m && hasStep && maneuver != Maneuver.UNKNOWN
         val isBlinking = enableBlink && stepMeters in 0..99 && maneuver != Maneuver.DESTINATION_REACHED
         val provider = if (pkg == WAZE_PKG) NavProvider.WAZE else NavProvider.GOOGLE_MAPS
 
@@ -240,10 +275,9 @@ class MotoveynNotificationListener : NotificationListenerService() {
             provider = provider
         )
 
-        ble.logDiagnostic(
-            "MAPS",
-            "t='${title.take(20)}' txt='${text.take(20)}' sub='${subText.take(20)}' -> ${maneuver.name} ${stepMeters}m"
-        )
+        val locked = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        ble.logDiagnostic("MAPS", "$provider source=$source icon=$icon text=$instruction " +
+            "selected=$maneuver step=${stepMeters}m exit=$roundaboutExit locked=$locked")
 
         ble.sendTurnByTurn(
             maneuver = maneuver,
@@ -358,25 +392,6 @@ class MotoveynNotificationListener : NotificationListenerService() {
         return false
     }
 
-    private fun parseManeuver(lower: String, stepMeters: Int): Maneuver = when {
-        lower.contains("u-turn") || lower.contains("uturn") -> {
-            if (lower.contains("left")) Maneuver.U_TURN_LEFT else Maneuver.U_TURN_RIGHT
-        }
-        lower.contains("roundabout") || lower.contains("rotary") -> {
-            if (lower.contains("left")) Maneuver.ROUNDABOUT_LEFT else Maneuver.ROUNDABOUT_RIGHT
-        }
-        lower.contains("sharp left") -> Maneuver.TURN_SHARP_LEFT
-        lower.contains("sharp right") -> Maneuver.TURN_SHARP_RIGHT
-        lower.contains("slight left") || lower.contains("bear left") -> Maneuver.TURN_SLIGHT_LEFT
-        lower.contains("slight right") || lower.contains("bear right") -> Maneuver.TURN_SLIGHT_RIGHT
-        lower.contains("keep left") || (lower.contains("fork") && lower.contains("left")) -> Maneuver.KEEP_LEFT
-        lower.contains("keep right") || (lower.contains("fork") && lower.contains("right")) -> Maneuver.KEEP_RIGHT
-        lower.contains("turn left") || lower.contains("left onto") || lower.contains("take a left") || lower.contains("left") -> Maneuver.TURN_LEFT
-        lower.contains("turn right") || lower.contains("right onto") || lower.contains("take a right") || lower.contains("right") -> Maneuver.TURN_RIGHT
-        (lower.contains("arrive") || lower.contains("destination")) && stepMeters <= 50 -> Maneuver.DESTINATION_REACHED
-        else -> Maneuver.STRAIGHT
-    }
-
     private fun parseRoundaboutExit(lower: String): Int {
         val m = EXIT_NUM_PATTERN.matcher(lower)
         if (m.find()) {
@@ -390,7 +405,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
             lower.contains("third exit") -> 3
             lower.contains("fourth exit") -> 4
             lower.contains("fifth exit") -> 5
-            else -> 1
+            else -> 0
         }
     }
 

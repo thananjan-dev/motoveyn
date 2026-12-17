@@ -26,6 +26,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.telecom.TelecomManager
+import com.motoveyn.app.data.RideDiagnostics
+import com.motoveyn.app.tracking.RideAndParkingManager
+import com.motoveyn.app.widget.MotoveynWidgetProvider
 import com.motoveyn.app.model.DiscoveredBike
 import com.motoveyn.app.model.Maneuver
 import com.motoveyn.app.model.PacketLogEntry
@@ -110,6 +113,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
     private val prefs = context.getSharedPreferences("motoveyn_ble", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @Volatile
     private var activeGatt: BluetoothGatt? = null
     private var tbtChar: BluetoothGattCharacteristic? = null
     private var generalChar: BluetoothGattCharacteristic? = null
@@ -143,12 +147,12 @@ class MotoveynBleManager private constructor(private val context: Application) {
     // Optional callbacks for handlebar media control and ride/parking lifecycle hooks
     var onHandlebarShortPressNoCall: (() -> Unit)? = null
     var onHandlebarLongPressNoCall: (() -> Unit)? = null
-    var onBikeConnectedCallback: (() -> Unit)? = null
-    var onBikeDisconnectedCallback: (() -> Unit)? = null
+    private val rides by lazy { RideAndParkingManager.getInstance(context) }
 
     private var currentCallState: CallState = CallState.NO_CALL
     private var currentCallerFormatted: String? = null
     private var missedCallCount: Int = 0
+    private var lastWrittenOp: Int? = null
     private var activeTbt: ActiveTbtState? = null
     private var isTbtStreaming = false
 
@@ -226,6 +230,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
             _linkState.value = BleLinkState.DISCONNECTED
             _connectedDeviceName.value = ""
             _connectedDeviceAddress.value = ""
+            if (!rides.liveRide.value.isRecording) context.stopService(Intent(context, BikeBleForegroundService::class.java))
             emitUiEvent("Could not connect to $name — check ignition & retry")
             if (autoConnectEnabled && !userRequestedDisconnect) {
                 scheduleNextAutoConnect(RECONNECT_BACKOFF_MS)
@@ -563,8 +568,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
                     @Suppress("DEPRECATION")
                     btDevice.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
                 }
-                val svcIntent = Intent(context, BikeBleForegroundService::class.java)
-                context.startForegroundService(svcIntent)
+                refreshRideService()
             } catch (_: SecurityException) {
                 mainHandler.removeCallbacks(connectTimeoutRunnable)
                 _linkState.value = BleLinkState.DISCONNECTED
@@ -574,7 +578,17 @@ class MotoveynBleManager private constructor(private val context: Application) {
         }
     }
 
+    fun refreshRideService() {
+        if (_linkState.value !in listOf(BleLinkState.CONNECTING, BleLinkState.CONNECTED)) return
+        runCatching { context.startForegroundService(Intent(context, BikeBleForegroundService::class.java)) }
+            .onFailure {
+                RideDiagnostics.record(context, "FGS start blocked ${it.javaClass.simpleName}")
+                emitUiEvent("Open Motoveyn to start GPS ride logging")
+            }
+    }
+
     fun disconnect() {
+        if (isLinkReady || rides.liveRide.value.isRecording) rides.onBikeDisconnected(immediate = true)
         userRequestedDisconnect = true
         stopAutoConnectLoop()
         stopScan()
@@ -594,6 +608,8 @@ class MotoveynBleManager private constructor(private val context: Application) {
 
     private fun closeGattInternal() {
         isLinkReady = false
+        lastWrittenOp = null
+        isTbtStreaming = false
         isWriting = false
         ctlReadPending = false
         bootstrappedControls = false
@@ -672,7 +688,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
             logPacket(
                 "TX",
                 "0x0110",
-                "SENT ${maneuver.name} ${distanceMeters}m [BLINK=$blinkFlag, OP=${packet[1].toInt() and 0xFF}]",
+                "ENQUEUED ${maneuver.name} ${distanceMeters}m [BLINK=$blinkFlag, OP=${packet[1].toInt() and 0xFF}]",
                 blinkFlag == 1
             )
         } else {
@@ -913,6 +929,13 @@ class MotoveynBleManager private constructor(private val context: Application) {
             -1
         }
 
+        if (item.characteristic.uuid == TBT_NAV_CHAR_UUID) {
+            val op = item.data[1].toInt() and 255
+            if (lastWrittenOp != op || statusCode != BluetoothGatt.GATT_SUCCESS) {
+                RideDiagnostics.record(context, "GATT write op=$op status=$statusCode")
+                lastWrittenOp = op
+            }
+        }
         if (statusCode != BluetoothGatt.GATT_SUCCESS) {
             isWriting = false
             mainHandler.removeCallbacks(writeTimeoutWatchdog)
@@ -952,7 +975,13 @@ class MotoveynBleManager private constructor(private val context: Application) {
         }
 
         // Notify Ride Logger / Parking Manager
-        onBikeConnectedCallback?.invoke()
+        mainHandler.post {
+            if (!isLinkReady) return@post
+            RideDiagnostics.record(context, "BLE ready")
+            rides.cancelPendingDisconnect()
+            refreshRideService()
+            MotoveynWidgetProvider.requestRefresh(context)
+        }
 
         // If navigation was already running before bike connected, start streaming immediately
         if (activeTbt != null && !isTbtStreaming) {
@@ -970,7 +999,11 @@ class MotoveynBleManager private constructor(private val context: Application) {
         logPacket("SYS", tag, message, accent)
     }
 
+    @Synchronized
     private fun logPacket(dir: String, opcode: String, summary: String, accent: Boolean) {
+        if (opcode in setOf("MAPS", "NOTIF", "0x0110", "WR_ERR", "ERR")) {
+            RideDiagnostics.record(context, "$dir [$opcode] $summary")
+        }
         val ts = timeFormat.format(Date())
         val next = PacketLogEntry(logSeq.incrementAndGet(), dir, opcode, "$ts · $summary", accent)
         _packetLogs.value = (listOf(next) + _packetLogs.value).take(MAX_LOG_ENTRIES)
@@ -978,6 +1011,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (gatt !== activeGatt) return
             mainHandler.removeCallbacks(connectTimeoutRunnable)
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 _linkState.value = BleLinkState.CONNECTED
@@ -994,7 +1028,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
                 }, 350L)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 val wasConnecting = _linkState.value == BleLinkState.CONNECTING
-                val wasConnected = _linkState.value == BleLinkState.CONNECTED
+                val wasConnected = isLinkReady
                 val name = _connectedDeviceName.value.ifBlank { "Bike" }
                 closeGattInternal()
                 _linkState.value = BleLinkState.DISCONNECTED
@@ -1006,7 +1040,12 @@ class MotoveynBleManager private constructor(private val context: Application) {
                     else "Disconnected from $name"
                 )
                 if (wasConnected) {
-                    onBikeDisconnectedCallback?.invoke()
+                    mainHandler.post {
+                        rides.onBikeDisconnected()
+                        MotoveynWidgetProvider.requestRefresh(context)
+                    }
+                } else if (!rides.liveRide.value.isRecording) {
+                    context.stopService(Intent(context, BikeBleForegroundService::class.java))
                 }
                 if (!userRequestedDisconnect && autoConnectEnabled && !savedBikeAddress.isNullOrBlank()) {
                     autoConnectLoopActive = true
@@ -1016,6 +1055,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (gatt !== activeGatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 logPacket("RX", "GATT", "SERVICE DISCOVERY FAILED (status=$status)", true)
                 emitUiEvent("Service discovery failed (status $status)")
@@ -1070,6 +1110,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (gatt !== activeGatt) return
             logPacket("RX", "MTU", "onMtuChanged mtu=$mtu status=$status", status != BluetoothGatt.GATT_SUCCESS)
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 _negotiatedMtu.value = mtu

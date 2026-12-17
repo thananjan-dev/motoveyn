@@ -1,6 +1,16 @@
 package com.motoveyn.app.service
 
-import android.app.Notification
+import android.Manifest
+import android.app.PendingIntent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.LocationManager
+import android.os.Build
+import com.motoveyn.app.MainActivity
+import com.motoveyn.app.ble.MotoveynBleManager
+import com.motoveyn.app.data.MotoveynRepository
+import com.motoveyn.app.data.RideDiagnostics
+import com.motoveyn.app.tracking.RideAndParkingManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -21,13 +31,53 @@ class BikeBleForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Motoveyn · Pulsar NS200")
-            .setContentText("OTC BLE Turn-by-Turn & WhatsApp Call Bridge active")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setOngoing(true)
-            .build()
-        startForeground(NOTIF_ID, notification)
+        val ble = MotoveynBleManager.getInstance(this)
+        val rides = RideAndParkingManager.getInstance(this)
+        val enabled = MotoveynRepository(this).loadSettings().autoRideLoggingEnabled
+        val canTrack = enabled &&
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+            getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)
+
+        fun promote(track: Boolean) {
+            val message = when {
+                track -> "Bike connected · GPS ride logging active"
+                enabled -> "Open Motoveyn and enable precise location for ride logging"
+                else -> "Bike connection active"
+            }
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Motoveyn · Pulsar NS200")
+                .setContentText(message)
+                .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                if (track) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                startForeground(NOTIF_ID, notification, types)
+            } else startForeground(NOTIF_ID, notification)
+        }
+
+        var tracking = canTrack
+        try {
+            promote(tracking)
+        } catch (e: SecurityException) {
+            tracking = false
+            RideDiagnostics.record(this, "FGS location unavailable")
+            if (runCatching { promote(false) }.isFailure) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        RideDiagnostics.record(this, "FGS location=$tracking ready=${ble.otcReady.value}")
+        if (tracking && ble.otcReady.value) rides.onBikeConnected()
+        if (intent == null) {
+            // Recover checkpointed rides even if Android restarted only the service.
+            if (MotoveynRepository(this).loadSettings().autoConnectOnIgnition) ble.startAutoConnectLoop()
+            if (!ble.otcReady.value) stopSelf()
+        }
         return START_STICKY
     }
 

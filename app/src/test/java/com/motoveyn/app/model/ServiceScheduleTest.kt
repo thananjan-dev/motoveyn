@@ -9,7 +9,7 @@ class ServiceScheduleTest {
     private fun record(km: Int, type: ServiceType) =
         ServiceRecord("id-$km", type, "", 0L, km, 0.0, "")
 
-    @Test fun noHistoryRequiresSetup() {
+    @Test fun noHistoryLeavesScheduleUnset() {
         assertNull(bike.nextService(emptyList()))
         assertNull(bike.nextService(listOf(record(10_000, ServiceType.ENGINE_OIL))))
     }
@@ -43,5 +43,45 @@ class ServiceScheduleTest {
 
     @Test fun otherBikesKeepExistingSchedule() {
         assertNull(bike.copy(bikeModel = "N250", serviceBaselineKm = 0).nextService(emptyList()))
+    }
+
+    @Test fun manualCorrectionCanMoveBackAndDoesNotChangeHistory() {
+        val history = listOf(record(9000, ServiceType.FULL_SERVICE))
+        val corrected = bike.copy(serviceBaselineKm = 8000, baselineWasFull = false, manualBaseline = true)
+        assertEquals(NextService(ServiceType.FULL_SERVICE, 10500, -1500), corrected.nextService(history))
+        val older = record(8500, ServiceType.NORMAL_SERVICE)
+        val chain = record(11500, ServiceType.CHAIN_LUBE)
+        val records = history + older + chain
+        val updated = corrected.afterServiceChange(history + older, null, older)
+            .afterServiceChange(records, null, chain)
+        assertEquals(10500L, updated.nextService(records)?.dueKm)
+        assertEquals(500, updated.chainLubeKmSince)
+        assertEquals(9000, history.single().odometerKm)
+        val new = record(12000, ServiceType.FULL_SERVICE)
+        val result = updated.afterServiceChange(records + new, null, new)
+        assertEquals(NextService(ServiceType.NORMAL_SERVICE, 14500, 2500), result.nextService(records + new))
+    }
+
+    @Test fun editsAndDeletesRecalculateServiceAndComponentReminders() {
+        val first = record(5000, ServiceType.NORMAL_SERVICE)
+        val full = record(7500, ServiceType.FULL_SERVICE)
+        val logged = bike.afterServiceChange(listOf(first, full), null, full)
+        assertEquals(10000L, logged.nextService(listOf(first, full))?.dueKm)
+        val oil = full.copy(type = ServiceType.ENGINE_OIL, odometerKm = 7200)
+        val edited = logged.afterServiceChange(listOf(first, oil), full, oil)
+        assertEquals(7500L, edited.nextService(listOf(first, oil))?.dueKm)
+        assertEquals(-1, edited.lastChainLubeOdoKm)
+        assertEquals(-1, edited.lastAirFilterOdoKm)
+        assertEquals(7200, edited.lastEngineOilOdoKm)
+        val deleted = edited.afterServiceChange(listOf(oil), first, null)
+        assertNull(deleted.nextService(listOf(oil)))
+        assertEquals(12000, deleted.odometerKm)
+    }
+
+    @Test fun equalReadingNewServiceCanReplaceManualType() {
+        val manual = bike.copy(serviceBaselineKm = 12000, baselineWasFull = false, manualBaseline = true)
+        val new = record(12000, ServiceType.FULL_SERVICE)
+        val state = manual.afterServiceChange(listOf(new), null, new)
+        assertEquals(ServiceType.NORMAL_SERVICE, state.nextService(listOf(new))?.type)
     }
 }

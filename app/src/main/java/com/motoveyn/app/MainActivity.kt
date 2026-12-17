@@ -62,6 +62,12 @@ import com.motoveyn.app.viewmodel.MotoveynViewModel
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        // Retry while-in-use location after the rider grants access or returns from GPS settings.
+        com.motoveyn.app.ble.MotoveynBleManager.getInstance(this).refreshRideService()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -108,7 +114,7 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
     val activeBottomTab = when (currentRoute) {
         "home", "call", "navhub", "scanner" -> "home"
         "fuel", "logrefuel" -> "fuel"
-        "garage", "manual", "bike_setup", "vault", "repairs", "emergency", "service_log" -> "garage"
+        "garage", "manual", "bike_setup", "vault", "repairs", "emergency", "service_log", "service_new/{type}", "service_edit/{id}" -> "garage"
         else -> "settings"
     }
 
@@ -190,7 +196,14 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
                     route = "service_log",
                     enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
                 ) {
-                    ServiceLogScreen(vm = vm, onBack = { navController.popBackStack() })
+                    ServiceLogScreen(vm, onEdit = { navController.navigate("service_edit/$it") }, onBack = { navController.popBackStack() })
+                }
+                composable("service_new/{type}") { entry ->
+                    ServiceLogScreen(vm, initialType = entry.arguments?.getString("type"),
+                        onEdit = { navController.navigate("service_edit/$it") }, onBack = { navController.popBackStack() })
+                }
+                composable("service_edit/{id}") { entry ->
+                    ServiceLogScreen(vm, editId = entry.arguments?.getString("id"), onBack = { navController.popBackStack() })
                 }
                 composable("settings") {
                     SettingsScreen(

@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -315,9 +317,23 @@ fun BackupPrivacyScreen(
 ) {
     val colors = LocalMotoveynColors.current
     var password by remember { mutableStateOf("") }
+    val busy by vm.backupBusy.collectAsState()
+    var pending by remember { mutableStateOf<android.net.Uri?>(null) }
+    pending?.let { file ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("This replaces your current records, settings and vault. Save a backup first if you want to keep them.") },
+            confirmButton = { TextButton(onClick = {
+                pending = null
+                vm.importEncryptedBackup(file, password)
+            }) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } }
+        )
+    }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            vm.importEncryptedBackup(uri, password)
+            pending = uri
         }
     }
 
@@ -339,6 +355,11 @@ fun BackupPrivacyScreen(
                 }
                 OutlinedTextField(
                     value = password,
+                    enabled = !busy,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                    ),
                     onValueChange = { password = it },
                     placeholder = { Text("Passphrase (4+ characters)", fontSize = 12.sp) },
                     singleLine = true,
@@ -360,7 +381,7 @@ fun BackupPrivacyScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { vm.exportEncryptedBackup(password) },
+                            .clickable(enabled = !busy) { vm.exportEncryptedBackup(password) },
                         shape = RoundedCornerShape(12.dp),
                         color = colors.accent
                     ) {
@@ -372,7 +393,7 @@ fun BackupPrivacyScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                            .clickable(enabled = !busy) {
                                 if (password.length < 4) {
                                     vm.postBanner("Enter backup passphrase (4+ chars) first")
                                 } else {
@@ -398,9 +419,9 @@ fun BackupPrivacyScreen(
             border = BorderStroke(1.dp, colors.strokeSubtle)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("100% Offline & Private", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Text(if (busy) "Processing backup…" else "What’s included", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                 Text(
-                    "Backups are encrypted on-device using AES-256-GCM and saved to Downloads/Motoveyn/. No account or cloud servers are ever used.",
+                    "Records, settings, maintenance, diagnostics and vault files are encrypted together. Keep the passphrase safe. Android permissions and Bluetooth pairing may need to be set up again.",
                     fontSize = 11.sp,
                     color = colors.inkSecondary
                 )

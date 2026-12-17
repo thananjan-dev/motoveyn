@@ -54,10 +54,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motoveyn.app.model.FuelSortMode
+import com.motoveyn.app.model.CurrencyOption
+import com.motoveyn.app.model.AppSettingsState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import com.motoveyn.app.model.RideTrip
 import com.motoveyn.app.model.ServiceType
 import com.motoveyn.app.model.isNs200Bs6
 import com.motoveyn.app.model.nextService
+import com.motoveyn.app.model.baseline
+import com.motoveyn.app.model.scheduled
+import com.motoveyn.app.model.ServiceRecord
+import com.motoveyn.app.model.afterServiceChange
 import com.motoveyn.app.ui.components.AccentPill
 import com.motoveyn.app.ui.components.BentoMetricTile
 import com.motoveyn.app.ui.components.EaseOutSnappy
@@ -78,6 +86,49 @@ import kotlinx.coroutines.withContext
 /**
  * Screen 03: Fuel & Efficiency (Live USD / LKR / INR formatting + staggered bar chart).
  */
+private val AppSettingsState.litrePrice: Double
+    get() = if (currency == CurrencyOption.LKR) petrolPriceLkr else currency.defaultPetrolPrice
+
+private fun Double.priceText() = java.math.BigDecimal.valueOf(this)
+    .setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+@Composable
+private fun PetrolPrice(settings: AppSettingsState, save: (Double) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val price = settings.litrePrice.priceText()
+    AccentPill(text = "Rs. $price / L  ·  Edit", onClick = { editing = true })
+    if (!editing) return
+    var value by rememberSaveable { mutableStateOf(price) }
+    val amount = value.toDoubleOrNull()?.takeIf { it in 0.01..99999.99 }
+    AlertDialog(
+        onDismissRequest = { editing = false },
+        title = { Text("Petrol price") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("CPC prices from 30 Nov 2026. Choose a grade or enter the price at your pump.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((grade, rate) in listOf(92 to CurrencyOption.LKR.defaultPetrolPrice, 95 to 490.0)) {
+                        FilterChip(selected = amount == rate, onClick = { value = rate.priceText() },
+                            label = { Text("$grade · Rs. ${rate.priceText()}") })
+                    }
+                }
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { if (it.matches(Regex("[0-9]{0,5}([.][0-9]{0,2})?"))) value = it },
+                    label = { Text("Rupees per litre") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true
+                )
+                Text("Saved refuel expenses stay unchanged.")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = amount != null, onClick = { amount?.let(save); editing = false }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
+    )
+}
+
 @Composable
 fun FuelScreen(
     vm: MotoveynViewModel,
@@ -91,7 +142,7 @@ fun FuelScreen(
 
     val validMpgs = entries.filter { it.mileageKmPerL > 0 }
     val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
-    val costPerKm = if (avgMpg > 0) settings.currency.defaultPetrolPrice / avgMpg else 0.0
+    val costPerKm = if (avgMpg > 0) settings.litrePrice / avgMpg else 0.0
 
     var animateBars by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { animateBars = true }
@@ -113,8 +164,9 @@ fun FuelScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("NS200 Fuel Log", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                AccentPill(
-                    text = "${settings.currency.code} · ${settings.currency.formatAmount(settings.currency.defaultPetrolPrice)} / L",
+                if (settings.currency == CurrencyOption.LKR) PetrolPrice(settings, vm::setPetrolPrice)
+                else AccentPill(
+                    text = "${settings.currency.code} · ${settings.currency.formatAmount(settings.litrePrice)} / L",
                     onClick = { onNavigate("settings") }
                 )
             }
@@ -271,14 +323,22 @@ fun LogRefuelScreen(
 
     var refuelDate by rememberSaveable { mutableStateOf(LocalDate.now()) }
     var litersText by remember { mutableStateOf("10.0") }
-    var expenseText by remember { mutableStateOf("%.0f".format(settings.currency.defaultPetrolPrice * 10.0)) }
+    var manualExpense by remember { mutableStateOf<String?>(null) }
+    val expenseText = manualExpense ?: litersText.toDoubleOrNull()?.let { it * settings.litrePrice }
+        ?.takeIf { it.isFinite() }?.priceText().orEmpty()
     var odoText by remember { mutableStateOf("${settings.odometerKm + 380}") }
 
     fun saveRefuel() {
+        val litres = litersText.toDoubleOrNull()
+        val expense = expenseText.toDoubleOrNull()
+        if (litres == null || !litres.isFinite() || litres <= 0 || expense == null || !expense.isFinite() || expense < 0) {
+            vm.postBanner("Enter valid litres and expense")
+            return
+        }
         vm.addFuelEntry(
             refuelDate = refuelDate,
-            liters = litersText.toDoubleOrNull() ?: 10.0,
-            expense = expenseText.toDoubleOrNull() ?: (settings.currency.defaultPetrolPrice * 10.0),
+            liters = litres,
+            expense = expense,
             odometerKm = odoText.toIntOrNull() ?: (settings.odometerKm + 380)
         )
         onBack()
@@ -320,7 +380,7 @@ fun LogRefuelScreen(
             )
             OutlinedTextField(
                 value = expenseText,
-                onValueChange = { expenseText = it },
+                onValueChange = { manualExpense = it },
                 label = { Text("Expense (${settings.currency.symbol})") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
@@ -489,7 +549,7 @@ fun GarageScreen(
 
         if (settings.isNs200Bs6) {
             val detail = when {
-                next == null -> "Enter your last service to start the 2,500 km cycle"
+                next == null -> "Log a normal or full service to start reminders"
                 next.remainingKm < 0 -> "${"%,d".format(-next.remainingKm)} km overdue"
                 next.remainingKm == 0L -> "Due now"
                 else -> "${"%,d".format(next.remainingKm)} km remaining"
@@ -497,9 +557,59 @@ fun GarageScreen(
             MinimalListCard(
                 title = next?.let { "${it.type.label} at ${"%,d".format(it.dueKm)} km" } ?: "Next service",
                 subtitle = detail,
-                trailingText = if (next == null) "Set up" else "Log",
+                trailingText = "Log",
                 onClick = { onNavigate("service_log") }
             )
+            val last = settings.baseline(serviceRecords)
+            var editing by rememberSaveable { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    last?.let { "Last ${if (it.full) "full" else "normal"} · ${"%,d".format(it.km)} km" }
+                        ?: "Already serviced?",
+                    fontSize = 13.sp, color = colors.inkSecondary, modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { editing = true }) {
+                    Text(if (last == null) "Set baseline" else "Edit baseline", color = colors.accent)
+                }
+            }
+            if (editing) {
+                var full by rememberSaveable { mutableStateOf(last?.full ?: true) }
+                var km by rememberSaveable { mutableStateOf(last?.km?.toString().orEmpty()) }
+                val reading = km.toIntOrNull()
+                val valid = reading != null && reading in 0..settings.odometerKm
+                AlertDialog(
+                    onDismissRequest = { editing = false },
+                    title = { Text("Last service") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Current odometer · ${"%,d".format(settings.odometerKm)} km")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(false, true).forEach { choice ->
+                                    FilterChip(selected = choice == full, onClick = { full = choice },
+                                        label = { Text(if (choice) "Full" else "Normal") })
+                                }
+                            }
+                            OutlinedTextField(km, { km = it.filter(Char::isDigit) },
+                                label = { Text("Odometer at service (km)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true, isError = km.isNotEmpty() && !valid)
+                            Text(when {
+                                !valid -> "Enter a reading up to ${"%,d".format(settings.odometerKm)} km."
+                                else -> "${if (full) "Normal" else "Full"} service due at ${"%,d".format(reading.toLong() + ServiceType.NORMAL_SERVICE.defaultIntervalKm)} km."
+                            })
+                            Text("Only reminders change. Your service history stays the same.", fontSize = 13.sp)
+                            if (settings.serviceBaselineKm >= 0) {
+                                TextButton(onClick = { vm.useServiceHistory(); editing = false }) { Text("Use service history") }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(enabled = valid, onClick = {
+                        reading?.let { vm.saveServiceBaseline(it, full) }
+                        editing = false
+                    }) { Text("Save") } },
+                    dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
+                )
+            }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -508,28 +618,28 @@ fun GarageScreen(
                 titleLine2 = "lube",
                 valueText = if (chainSet) "${(chainPct * 100).toInt()}%" else "--",
                 subtitle = when {
-                    !chainSet -> "Tap to set last service"
+                    !chainSet -> "Tap to log"
                     chainRem == 0 -> "${settings.chainLubeKmSince}/500 km · Overdue"
                     else -> "${settings.chainLubeKmSince}/500 km · $chainRem left"
                 },
                 ringProgress = chainPct,
                 useAccentRing = true,
                 modifier = Modifier.weight(1f),
-                onClick = { onNavigate("service_log") }
+                onClick = { onNavigate("service_new/CHAIN_LUBE") }
             )
             BentoMetricTile(
                 titleLine1 = "Engine",
                 titleLine2 = "oil",
                 valueText = if (oilSet) "${(oilPct * 100).toInt()}%" else "--",
                 subtitle = when {
-                    !oilSet -> "Tap to set last service"
+                    !oilSet -> "Tap to log"
                     oilRem == 0 -> "20W-50 · Change due"
                     else -> "20W-50 · ${"%,d".format(oilRem)} left"
                 },
                 ringProgress = oilPct,
                 useAccentRing = false,
                 modifier = Modifier.weight(1f),
-                onClick = { onNavigate("service_log") }
+                onClick = { onNavigate("service_new/ENGINE_OIL") }
             )
         }
 
@@ -538,7 +648,7 @@ fun GarageScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .clickable { onNavigate("service_log") },
+                .clickable { onNavigate("service_new/AIR_FILTER") },
             shape = RoundedCornerShape(20.dp),
             color = colors.bento
         ) {
@@ -552,7 +662,7 @@ fun GarageScreen(
                         Text("Air Filter Inspection", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                         Text(
                             text = when {
-                                !airSet -> "Not set up yet · Tap to enter last service km"
+                                !airSet -> "Tap to log an inspection"
                                 airRem == 0 -> "${"%,d".format(settings.airFilterKmSince)} / 10,000 km · Clean/Replace now"
                                 else -> "${"%,d".format(settings.airFilterKmSince)} / 10,000 km · Clean in ${"%,d".format(airRem)} km"
                             },
@@ -566,7 +676,7 @@ fun GarageScreen(
                         border = BorderStroke(1.dp, colors.strokeSubtle)
                     ) {
                         Text(
-                            text = if (!airSet) "Set up" else if (airRem == 0) "Due" else "${(airPct * 100).toInt()}% · OK",
+                            text = if (!airSet) "Log" else if (airRem == 0) "Due" else "${(airPct * 100).toInt()}% · OK",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (airSet && airRem == 0) colors.accent else colors.inkPrimary,
@@ -750,7 +860,7 @@ fun GarageScreen(
                     modifier = Modifier.clickable { onNavigate("repairs") }
                 )
                 Text(
-                    text = "Log / Setup →",
+                    text = "Log service →",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.accent,
@@ -769,7 +879,7 @@ fun GarageScreen(
                 color = colors.bento
             ) {
                 Text(
-                    text = "No service records logged yet. Tap here to log a service or set up when your last Chain Lube, Oil & Air Filter service was.",
+                    text = "Tap to log your first service.",
                     fontSize = 12.sp,
                     color = colors.inkSecondary,
                     modifier = Modifier.padding(14.dp)
@@ -782,7 +892,7 @@ fun GarageScreen(
                     title = rec.type.label,
                     subtitle = "${rec.dateLabel} · ${"%,d".format(rec.odometerKm)} km" + if (rec.notes.isNotBlank()) " · ${rec.notes}" else "",
                     trailingText = if (rec.cost > 0) "${settings.currency.symbol} ${"%,.0f".format(rec.cost)}" else "Logged",
-                    onClick = { onNavigate("service_log") }
+                    onClick = { onNavigate("service_edit/${rec.id}") }
                 )
             }
         }
@@ -833,41 +943,43 @@ fun GarageScreen(
     }
 }
 
-/**
- * Service Log & Last-Service Baseline Setup Screen.
- * Powers Chain Lube (500 km), Engine Oil (5,000 km), and Air Filter (10,000 km) automatically.
- */
 @Composable
 fun ServiceLogScreen(
     vm: MotoveynViewModel,
+    initialType: String? = null,
+    editId: String? = null,
+    onEdit: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val colors = LocalMotoveynColors.current
     val settings by vm.settings.collectAsState()
     val records by vm.serviceRecords.collectAsState()
-
-
-    // 0 = Log Service Record, 1 = Setup Last Service Baseline
+    val original = records.firstOrNull { it.id == editId }
     val next = settings.nextService(records)
-    val needsSetup = if (settings.isNs200Bs6) next == null
-        else settings.lastChainLubeOdoKm < 0 && settings.lastEngineOilOdoKm < 0
-    var activeTab by remember { mutableIntStateOf(if (needsSetup) 1 else 0) }
-
-    // Log Service form state
-    var selectedType by remember { mutableStateOf(next?.type ?: ServiceType.ENGINE_OIL) }
-    var serviceDate by rememberSaveable { mutableStateOf(LocalDate.now()) }
-    var serviceOdoText by remember { mutableStateOf(if (settings.odometerKm > 0) settings.odometerKm.toString() else "") }
-    var costText by remember { mutableStateOf("") }
-    var notesText by remember { mutableStateOf("") }
-
-    // Baseline Setup form state
-    var currentOdoText by remember { mutableStateOf(if (settings.odometerKm > 0) settings.odometerKm.toString() else "") }
-    var baselineText by remember { mutableStateOf(settings.serviceBaselineKm.takeIf { it >= 0 }?.toString().orEmpty()) }
-    var baselineWasFull by remember { mutableStateOf(settings.baselineWasFull) }
-    var lastChainText by remember { mutableStateOf(if (settings.lastChainLubeOdoKm >= 0) settings.lastChainLubeOdoKm.toString() else "") }
-    var lastOilText by remember { mutableStateOf(if (settings.lastEngineOilOdoKm >= 0) settings.lastEngineOilOdoKm.toString() else "") }
-    var lastAirText by remember { mutableStateOf(if (settings.lastAirFilterOdoKm >= 0) settings.lastAirFilterOdoKm.toString() else "") }
-
+    var selectedType by rememberSaveable { mutableStateOf(original?.type
+        ?: ServiceType.entries.find { it.name == initialType } ?: next?.type
+        ?: if (settings.isNs200Bs6) ServiceType.NORMAL_SERVICE else ServiceType.ENGINE_OIL) }
+    var serviceDate by rememberSaveable {
+        mutableStateOf(if (original == null) LocalDate.now().toString()
+            else original.timestampMs.takeIf { it > 0 }?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            }.orEmpty())
+    }
+    var serviceOdoText by rememberSaveable { mutableStateOf(original?.odometerKm?.toString()
+        ?: settings.odometerKm.takeIf { it > 0 }?.toString().orEmpty()) }
+    var costText by rememberSaveable { mutableStateOf(original?.cost?.takeIf { it > 0 }?.priceText().orEmpty()) }
+    var notesText by rememberSaveable { mutableStateOf(original?.notes.orEmpty()) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    if (deleting && original != null) {
+        AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete service?") },
+            text = { Text("${original.type.label} at ${"%,d".format(original.odometerKm)} km will be removed and reminders recalculated.") },
+            confirmButton = { TextButton(onClick = {
+                deleting = false
+                vm.deleteServiceRecord(original.id)
+                onBack()
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
+    }
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.bento,
         unfocusedContainerColor = colors.bento,
@@ -880,283 +992,108 @@ fun ServiceLogScreen(
         cursorColor = colors.accent
     )
 
-    val currentKm = if (currentOdoText.isBlank()) settings.odometerKm else currentOdoText.toIntOrNull()
-    val baselineKm = if (baselineText.isBlank()) -1 else baselineText.toIntOrNull()
-    val invalidBaseline = currentKm == null || baselineKm == null || baselineKm > currentKm
-    fun saveBaseline() {
-        if (invalidBaseline) return
-        vm.saveServiceBaseline(
-            currentOdoKm = currentKm,
-            serviceBaselineKm = baselineKm,
-            baselineWasFull = baselineWasFull,
-            lastChainOdoKm = lastChainText.toIntOrNull(),
-            lastOilOdoKm = lastOilText.toIntOrNull(),
-            lastAirFilterOdoKm = lastAirText.toIntOrNull()
-        )
-        onBack()
-    }
-
+    val odo = serviceOdoText.toIntOrNull()
+    val cost = if (costText.isBlank()) 0.0 else costText.toDoubleOrNull()
+    val validCost = cost != null && cost.isFinite() && cost >= 0
     WarmScreenShell(
-        greetTop = "Service",
-        greetSub = "records",
+        greetTop = if (editId == null) "Log" else "Edit",
+        greetSub = "service",
         topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
         topIcon2 = Icons.Rounded.Check,
-        topIcon2Desc = "Save",
+        topIcon2Desc = "Save service",
         onTopIcon2 = {
-            if (activeTab == 0) {
-                val odo = serviceOdoText.toIntOrNull() ?: settings.odometerKm
-                vm.addServiceRecord(
-                    type = selectedType,
-                    serviceDate = serviceDate,
-                    odometerKm = odo,
-                    cost = costText.toDoubleOrNull() ?: 0.0,
-                    notes = notesText
-                )
-                onBack()
-            } else {
-                saveBaseline()
+            when {
+                odo == null -> vm.postBanner("Enter a valid odometer reading")
+                !validCost -> vm.postBanner("Enter a valid cost or leave it blank")
+                else -> {
+                    vm.addServiceRecord(selectedType, serviceDate.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) },
+                        odo, cost, notesText, editId)
+                    onBack()
+                }
             }
         }
     ) {
-        // Mode switcher: Log Service vs Setup Last Service
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.bento)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            listOf("Log Service", "Last Service Setup").forEachIndexed { idx, label ->
-                val sel = activeTab == idx
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { activeTab = idx },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (sel) colors.accent else Color.Transparent
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = label,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (sel) colors.onAccent else colors.inkSecondary
-                        )
+        Text("Service Type", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+
+        val components = listOf(ServiceType.CHAIN_LUBE, ServiceType.ENGINE_OIL, ServiceType.AIR_FILTER)
+        val scheduledWork = buildList {
+            if (settings.isNs200Bs6) add(ServiceType.NORMAL_SERVICE)
+            add(ServiceType.FULL_SERVICE)
+            add(ServiceType.OTHER)
+        }
+        for (types in listOf(scheduledWork, components)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                types.forEach { t ->
+                    val sel = selectedType == t
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { selectedType = t },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (sel) colors.accent else colors.bento
+                    ) {
+                        Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+                            Text(t.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
+                        }
                     }
                 }
             }
         }
 
-        if (activeTab == 0) {
-            Text("Service Type", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+        GarageDateField("Service date", serviceDate, allowClear = false) {
+            serviceDate = it
+        }
 
-            val row1 = listOf(ServiceType.CHAIN_LUBE, ServiceType.ENGINE_OIL, ServiceType.AIR_FILTER)
-            val row2 = buildList {
-                if (settings.isNs200Bs6) add(ServiceType.NORMAL_SERVICE)
-                add(ServiceType.FULL_SERVICE)
-                add(ServiceType.OTHER)
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row1.forEach { t ->
-                    val sel = selectedType == t
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { selectedType = t },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (sel) colors.accent else colors.bento
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                            Text(t.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
-                        }
-                    }
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row2.forEach { t ->
-                    val sel = selectedType == t
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { selectedType = t },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (sel) colors.accent else colors.bento
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                            Text(t.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
-                        }
-                    }
-                }
-            }
-
-            GarageDateField("Service date", serviceDate.toString(), allowClear = false) {
-                serviceDate = LocalDate.parse(it)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = serviceOdoText,
-                    onValueChange = { serviceOdoText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Odometer (km)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = costText,
-                    onValueChange = { costText = it },
-                    label = { Text("Cost (${settings.currency.symbol})") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
-                value = notesText,
-                onValueChange = { notesText = it },
-                label = { Text("Notes (Oil grade, shop, parts)") },
+                value = serviceOdoText,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = serviceOdoText.isNotEmpty() && odo == null,
+                onValueChange = { serviceOdoText = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Odometer (km)") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             )
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable {
-                        val odo = serviceOdoText.toIntOrNull() ?: settings.odometerKm
-                        vm.addServiceRecord(
-                            type = selectedType,
-                            serviceDate = serviceDate,
-                            odometerKm = odo,
-                            cost = costText.toDoubleOrNull() ?: 0.0,
-                            notes = notesText
-                        )
-                        costText = ""
-                        notesText = ""
-                    },
+            OutlinedTextField(
+                value = costText,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                isError = !validCost,
+                onValueChange = { costText = it },
+                label = { Text("Cost (${settings.currency.symbol})") },
+                singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                color = colors.accent
-            ) {
-                Box(modifier = Modifier.padding(vertical = 15.dp), contentAlignment = Alignment.Center) {
-                    Text("Save ${selectedType.label} Record", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
-                }
+                colors = fieldColors,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        OutlinedTextField(
+            value = notesText,
+            onValueChange = { notesText = it },
+            label = { Text("Notes (optional)") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (selectedType.scheduled && settings.isNs200Bs6 && odo != null) {
+            val draft = ServiceRecord(editId.orEmpty(), selectedType, "", 0L, odo, 0.0, "")
+            val proposed = listOf(draft) + records.filterNot { it.id == editId }
+            val preview = settings.afterServiceChange(proposed, original, draft).nextService(proposed)
+            if (preview != null) {
+                Text("Next ${preview.type.label.lowercase()} at ${"%,d".format(preview.dueKm)} km",
+                    color = colors.inkSecondary, fontSize = 13.sp)
             }
-        } else {
-            Text("Set Up Your Last Service Readings", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-            Text(
-                text = "Enter your NS200's current odometer and the km reading of your last service. Chain Lube, Engine Oil & Air Filter will auto-update whenever you log fuel or services.",
-                fontSize = 11.sp,
-                color = colors.inkSecondary
-            )
-
-            OutlinedTextField(
-                value = currentOdoText,
-                onValueChange = { currentOdoText = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Current Bike Odometer (km)") },
-                isError = currentKm == null,
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (settings.isNs200Bs6) {
-                OutlinedTextField(
-                    value = baselineText,
-                    onValueChange = { baselineText = it.filter(Char::isDigit) },
-                    label = { Text("Last normal or full service (km)") },
-                    singleLine = true,
-                    isError = invalidBaseline,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (invalidBaseline) {
-                    Text("Enter a reading at or below the current odometer.", color = colors.inkPrimary)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(false, true).forEach { full ->
-                        val selected = full == baselineWasFull
-                        Surface(
-                            selected = selected,
-                            onClick = { baselineWasFull = full },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) colors.accent else colors.bento
-                        ) {
-                            Box(Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    if (full) "Last was full" else "Last was normal",
-                                    color = if (selected) colors.onAccent else colors.inkPrimary,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    "Normal and full services alternate every 2,500 km. A full service comes every 5,000 km. The latest reading from setup or your log sets the schedule.",
-                    fontSize = 12.sp,
-                    color = colors.inkSecondary
-                )
-            }
-
-            OutlinedTextField(
-                value = lastChainText,
-                onValueChange = { lastChainText = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Last Chain Lube Odometer (km · 500 km interval)") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = lastOilText,
-                onValueChange = { lastOilText = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Last Engine Oil Odometer (km · 5,000 km interval)") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = lastAirText,
-                onValueChange = { lastAirText = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Last Air Filter Odometer (km · 10,000 km interval)") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable {
-                        saveBaseline()
-                    },
-                shape = RoundedCornerShape(16.dp),
-                color = colors.accent
-            ) {
-                Box(modifier = Modifier.padding(vertical = 15.dp), contentAlignment = Alignment.Center) {
-                    Text("Save Maintenance Baseline", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
-                }
-            }
+        }
+        if (editId != null) {
+            TextButton(onClick = { deleting = true }) { Text("Delete record") }
+            return@WarmScreenShell
         }
 
         // Service History list
@@ -1203,14 +1140,9 @@ fun ServiceLogScreen(
                         if (rec.cost > 0) {
                             Text("${settings.currency.symbol} ${"%,.0f".format(rec.cost)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = "Delete record",
-                            tint = colors.inkSecondary,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clickable { vm.deleteServiceRecord(rec.id) }
-                        )
+                        IconButton(onClick = { onEdit(rec.id) }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit ${rec.type.label}", tint = colors.inkSecondary)
+                        }
                     }
                 }
             }
@@ -1234,12 +1166,12 @@ fun DocumentVaultScreen(
     var pendingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        pendingUri = uri
+        if (uri != null) pendingUri = uri
     }
     val existing = docs.firstOrNull { it.id == editingId }
     val uri = pendingUri
     if (uri != null || existing != null) {
-        var name by rememberSaveable(uri, editingId) { mutableStateOf(existing?.title) }
+        var name by rememberSaveable(editingId) { mutableStateOf(existing?.title) }
         LaunchedEffect(uri) {
             if (uri != null && name == null) {
                 val displayName = withContext(Dispatchers.IO) {
@@ -1257,7 +1189,7 @@ fun DocumentVaultScreen(
         }
         AlertDialog(
             onDismissRequest = { dismiss() },
-            title = { Text(if (existing == null) "Add document" else "Rename document") },
+            title = { Text(if (existing == null) "Add document" else "Edit document") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -1278,13 +1210,18 @@ fun DocumentVaultScreen(
                             )
                         }
                     }
+                    if (existing != null) {
+                        TextButton(onClick = { docPicker.launch(arrayOf("application/pdf", "image/*")) }) {
+                            Text(if (uri == null) "Replace file" else "File selected · Change")
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(enabled = !name.isNullOrBlank(), onClick = {
                     val title = name.orEmpty().trim()
-                    if (uri != null) vm.addVaultDocument(title, "Stored locally · Tap to open", uri)
-                    else if (existing != null) vm.renameVaultDocument(existing.id, title)
+                    if (existing != null) vm.editVaultDocument(existing.id, title, uri)
+                    else if (uri != null) vm.addVaultDocument(title, "Stored locally · Tap to open", uri)
                     dismiss()
                 }) { Text(if (existing == null) "Add" else "Save") }
             },

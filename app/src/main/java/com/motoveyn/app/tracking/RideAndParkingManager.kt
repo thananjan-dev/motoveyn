@@ -11,15 +11,13 @@ import androidx.core.net.toUri
 import android.os.Bundle
 import android.os.Looper
 import com.motoveyn.app.data.MotoveynRepository
+import com.motoveyn.app.data.RideDiagnostics
+import com.motoveyn.app.widget.MotoveynWidgetProvider
 import com.motoveyn.app.model.ParkingPin
 import com.motoveyn.app.model.RideTrip
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.UUID
 
 data class LiveRideStatus(
     val isRecording: Boolean = false,
@@ -60,107 +58,100 @@ class RideAndParkingManager private constructor(private val context: Application
     val liveRide: StateFlow<LiveRideStatus> = _liveRide.asStateFlow()
 
     private var lastLocation: Location? = null
-    private var accumulatedMeters = 0.0
-    private var topSpeedKmh = 0.0
-    private var rideStartMs = 0L
+    private var ride: RideProgress? = null
+    private var disconnectedAt: Long? = null
+    private val handler = android.os.Handler(Looper.getMainLooper())
+    private val finalizeDisconnect = Runnable {
+        finishRideIfRecording()
+        context.stopService(Intent(context, com.motoveyn.app.service.BikeBleForegroundService::class.java))
+    }
 
     var onTripCompleted: ((RideTrip) -> Unit)? = null
 
-    private val locationListener = object : LocationListener {
-        override fun onLocationChanged(loc: Location) {
-            if (loc.hasAccuracy() && loc.accuracy > 40f) return
-            val prev = lastLocation
-            if (prev != null) {
-                val delta = prev.distanceTo(loc).toDouble()
-                if (delta in 3.0..500.0) {
-                    accumulatedMeters += delta
-                }
-            }
-            lastLocation = loc
-            val speedKmh = if (loc.hasSpeed()) (loc.speed * 3.6).coerceIn(0.0, 220.0) else 0.0
-            if (speedKmh > topSpeedKmh) topSpeedKmh = speedKmh
+    init { recoverPendingRide() }
 
-            _liveRide.value = _liveRide.value.copy(
-                distanceKm = accumulatedMeters / 1000.0,
-                currentSpeedKmh = speedKmh,
-                topSpeedKmh = topSpeedKmh
-            )
+    private fun recoverPendingRide() {
+        repo.pendingRide()?.let { trip ->
+            _rideTrips.value = repo.completeRide(trip)
+            RideDiagnostics.record(context, "RIDE recovered through last GPS fix")
         }
+    }
 
+    internal fun acceptLocation(loc: Location) {
+        val progress = ride ?: return
+        if (disconnectedAt != null) return
+        if (!loc.hasAccuracy() || loc.accuracy > 40f) return
+        val previous = lastLocation
+        if (previous != null && loc.elapsedRealtimeNanos <= previous.elapsedRealtimeNanos) return
+        val speed = if (loc.hasSpeed()) (loc.speed * 3.6).coerceIn(0.0, 220.0) else 0.0
+        if (previous == null) RideDiagnostics.record(context, "GPS first fix")
+        else {
+            val elapsed = (loc.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1e9
+            val meters = previous.distanceTo(loc).toDouble()
+            if (!progress.add(meters, elapsed, speed, loc.accuracy.toDouble())) return
+        }
+        lastLocation = loc
+        val now = System.currentTimeMillis()
+        if (progress.shouldCheckpoint(now)) progress.snapshot(now)?.let(repo::checkpoint)
+        _liveRide.value = LiveRideStatus(true, progress.meters / 1000, speed, progress.topSpeed, progress.start)
+    }
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(loc: Location) = acceptLocation(loc)
         @Deprecated("Deprecated in Android API")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
+        override fun onProviderEnabled(provider: String) = RideDiagnostics.record(context, "GPS enabled")
+        override fun onProviderDisabled(provider: String) = RideDiagnostics.record(context, "GPS disabled")
+    }
+
+    fun cancelPendingDisconnect() {
+        disconnectedAt = null
+        handler.removeCallbacks(finalizeDisconnect)
+        if (_parkingPin.value != null) clearParkingPin()
     }
 
     fun onBikeConnected() {
-        // Rider is back on the NS200 — automatically clear the previous parking pin
-        if (_parkingPin.value != null) {
-            clearParkingPin()
-        }
-        val settings = repo.loadSettings()
-        if (!settings.autoRideLoggingEnabled) return
-        if (_liveRide.value.isRecording) return
-
-        accumulatedMeters = 0.0
-        topSpeedKmh = 0.0
-        rideStartMs = System.currentTimeMillis()
-        lastLocation = bestLastKnownLocation()
-        _liveRide.value = LiveRideStatus(
-            isRecording = true,
-            distanceKm = 0.0,
-            currentSpeedKmh = 0.0,
-            topSpeedKmh = 0.0,
-            startTimeMs = rideStartMs
-        )
-
+        cancelPendingDisconnect()
+        if (!repo.loadSettings().autoRideLoggingEnabled || ride != null) return
+        val manager = locationManager ?: return
+        lastLocation = null
+        val progress = RideProgress(System.currentTimeMillis())
         runCatching {
-            locationManager?.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                3000L,
-                8f,
-                locationListener,
-                Looper.getMainLooper()
-            )
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 5f,
+                locationListener, Looper.getMainLooper())
+        }.onFailure {
+            RideDiagnostics.record(context, "GPS registration failed ${it.javaClass.simpleName}")
+        }.onSuccess {
+            ride = progress
+            _liveRide.value = LiveRideStatus(isRecording = true, startTimeMs = progress.start)
+            RideDiagnostics.record(context, "RIDE started")
         }
     }
 
-    fun onBikeDisconnected() {
-        val settings = repo.loadSettings()
-        if (settings.autoParkingPinEnabled) {
-            captureParkingPin(label = "Auto-pinned on ignition OFF")
-        }
-        finishRideIfRecording()
+    fun onBikeDisconnected(immediate: Boolean = false) {
+        disconnectedAt = System.currentTimeMillis()
+        ride?.snapshot(System.currentTimeMillis())?.let(repo::checkpoint)
+        RideDiagnostics.record(context, "BLE disconnected")
+        if (repo.loadSettings().autoParkingPinEnabled) captureParkingPin("Auto-pinned on ignition OFF")
+        handler.removeCallbacks(finalizeDisconnect)
+        // Let a short radio dropout rejoin the same trip, even if Maps has already closed.
+        if (immediate) finalizeDisconnect.run() else handler.postDelayed(finalizeDisconnect, 12_000L)
     }
 
     fun finishRideIfRecording() {
-        if (!_liveRide.value.isRecording) return
+        val progress = ride ?: return
+        ride = null
         runCatching { locationManager?.removeUpdates(locationListener) }
-
-        val endMs = System.currentTimeMillis()
-        val distKm = accumulatedMeters / 1000.0
-        val durationMin = ((endMs - rideStartMs) / 60_000L).toInt().coerceAtLeast(1)
-        val avgKmh = if (durationMin > 0) (distKm / (durationMin / 60.0)).coerceIn(0.0, 180.0) else 0.0
-
-        _liveRide.value = LiveRideStatus(isRecording = false)
-
-        if (distKm >= 0.2) {
-            val dateLabel = SimpleDateFormat("dd MMM · HH:mm", Locale.US).format(Date(rideStartMs))
-            val trip = RideTrip(
-                id = UUID.randomUUID().toString(),
-                dateLabel = dateLabel,
-                startMs = rideStartMs,
-                endMs = endMs,
-                distanceKm = distKm,
-                durationMin = durationMin,
-                avgSpeedKmh = avgKmh,
-                topSpeedKmh = topSpeedKmh
-            )
-            val updated = (listOf(trip) + _rideTrips.value).take(50)
-            _rideTrips.value = updated
-            repo.saveRideTrips(updated)
-            onTripCompleted?.invoke(trip)
+        _liveRide.value = LiveRideStatus()
+        val trip = progress.snapshot(disconnectedAt ?: System.currentTimeMillis())
+        if (trip == null) {
+            RideDiagnostics.record(context, "RIDE skipped: ${progress.meters.toInt()}m, below 200m")
+            return
         }
+        _rideTrips.value = repo.completeRide(trip)
+        RideDiagnostics.record(context, "RIDE saved ${progress.meters.toInt()}m ${trip.durationMin}min")
+        MotoveynWidgetProvider.requestRefresh(context)
+        onTripCompleted?.invoke(trip)
     }
 
     fun captureParkingPin(label: String = "Pinned manually"): ParkingPin? {
@@ -188,6 +179,7 @@ class RideAndParkingManager private constructor(private val context: Application
     }
 
     fun reloadFromRepo() {
+        recoverPendingRide()
         _parkingPin.value = repo.loadParkingPin()
         _rideTrips.value = repo.loadRideTrips()
     }

@@ -95,6 +95,8 @@ jobs:
           grep -Fq "Signer #1 in lineage certificate SHA-256 digest: $previous" "$RUNNER_TEMP/history.txt"
           grep -Fq "Signer #2 in lineage certificate SHA-256 digest: $expected" "$RUNNER_TEMP/history.txt"
           grep -m1 'installed data capability' "$RUNNER_TEMP/history.txt" | grep -q 'true'
+          # AndroidX declares a signature permission that must survive the in-place upgrade.
+          grep -m1 'Has permission capability' "$RUNNER_TEMP/history.txt" | grep -q 'true'
           cd release-artifacts
           for file in *.apk; do sha256sum "$file" > "$file.sha256"; done
 

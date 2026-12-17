@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 enum class Maneuver(val opcode: Byte, val label: String) {
+    UNKNOWN(0, "Check Maps"),
     TURN_LEFT(73, "Turn Left"),
     TURN_RIGHT(74, "Turn Right"),
     TURN_SLIGHT_LEFT(67, "Slight Left"),
@@ -32,7 +33,7 @@ enum class CurrencyOption(
     val ambulanceNumber: String,
     val rsaNumber: String
 ) {
-    LKR("LKR", "Rs.", "Sri Lankan", 368.0, "119", "1990", "1033"),
+    LKR("LKR", "Rs.", "Sri Lankan", 394.0, "119", "1990", "1033"),
     INR("INR", "₹", "Indian Rupee", 104.5, "112", "108", "1033");
 
     fun formatAmount(amount: Double): String {
@@ -91,7 +92,7 @@ data class ActiveCallState(
 
 data class NavigationState(
     val isActive: Boolean = false,
-    val maneuver: Maneuver = Maneuver.STRAIGHT,
+    val maneuver: Maneuver = Maneuver.UNKNOWN,
     val distanceMeters: Int = 0,
     val streetName: String = "",
     val destinationName: String = "",
@@ -242,6 +243,7 @@ data class AppSettingsState(
     val clusterMode: ClusterMode = ClusterMode.SEGMENTED_LCD,
     val navProvider: NavProvider = NavProvider.GOOGLE_MAPS,
     val currency: CurrencyOption = CurrencyOption.LKR,
+    val petrolPriceLkr: Double = CurrencyOption.LKR.defaultPetrolPrice,
     val dynamicMaterialYou: Boolean = true,
     val oledDarkMode: Boolean = false,
     val whatsappCallsEnabled: Boolean = true,
@@ -261,6 +263,7 @@ data class AppSettingsState(
     val bikeSetupComplete: Boolean = false,
     val serviceBaselineKm: Int = -1,
     val baselineWasFull: Boolean = true,
+    val manualBaseline: Boolean = false,
     val lastChainLubeOdoKm: Int = -1,
     val lastEngineOilOdoKm: Int = -1,
     val lastAirFilterOdoKm: Int = -1
