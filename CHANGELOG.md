@@ -2,6 +2,16 @@
 
 All notable changes to **Motoveyn** are documented in this file.
 
+## [1.2.0] - 2026-12-17
+
+### What's new
+
+- Name documents when adding them to the vault, or rename them later without changing the file or expiry. Choose Insurance, RC Book, Driving License, PUC, Revenue License or a custom name.
+- Pick service and refuel dates from a calendar. Both forms default to today and support backdating. Fuel history and the recent refuel chart use the selected dates.
+- Set up your bike and track the next normal or full NS200 service using odometer readings.
+- Read the DPMC Sri Lanka NS200 owner's manual offline and remove individual rides from Garage.
+- Improved light and dark theme contrast, simplified navigation labels and removed the cluster welcome banner.
+
 ## [1.1.1] - 2026-12-17
 
 ### Added

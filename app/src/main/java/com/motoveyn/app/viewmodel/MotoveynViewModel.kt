@@ -1,5 +1,6 @@
 package com.motoveyn.app.viewmodel
 
+import java.time.LocalDate
 import android.app.Application
 import android.content.ContentValues
 import android.content.Intent
@@ -27,6 +28,8 @@ import com.motoveyn.app.model.ClusterMode
 import com.motoveyn.app.model.CurrencyOption
 import com.motoveyn.app.model.DiscoveredBike
 import com.motoveyn.app.model.FuelEntry
+import com.motoveyn.app.model.recordLabel
+import com.motoveyn.app.model.recordTimestamp
 import com.motoveyn.app.model.FuelSortMode
 import com.motoveyn.app.model.Maneuver
 import com.motoveyn.app.model.MediaState
@@ -227,7 +230,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         previousDate: String
     ) {
         if (previousKm != null) {
-            addServiceRecord(previousType, previousDate.ifBlank { "Date unknown" }, previousKm, 0.0, "")
+            addServiceRecord(previousType, previousDate.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) }, previousKm, 0.0, "")
         }
         updateSettings {
             recalculateMaintenance(
@@ -352,7 +355,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
      */
     fun addServiceRecord(
         type: ServiceType,
-        dateLabel: String,
+        serviceDate: LocalDate?,
         odometerKm: Int,
         cost: Double,
         notes: String
@@ -361,15 +364,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             postBanner("Enter a valid odometer reading")
             return
         }
-        val record = ServiceRecord(
-            id = UUID.randomUUID().toString(),
-            type = type,
-            dateLabel = dateLabel.ifBlank { "Today" },
-            timestampMs = System.currentTimeMillis(),
-            odometerKm = odometerKm,
-            cost = cost.coerceAtLeast(0.0),
-            notes = notes.trim()
-        )
+        val record = ServiceRecord.logged(type, serviceDate, odometerKm, cost, notes)
         val updatedRecords = (listOf(record) + _serviceRecords.value).sortedByDescending { it.odometerKm }
         _serviceRecords.value = updatedRecords
         repo.saveServiceRecords(updatedRecords)
@@ -438,7 +433,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addFuelEntry(dateLabel: String, liters: Double, expense: Double, odometerKm: Int) {
+    fun addFuelEntry(refuelDate: LocalDate, liters: Double, expense: Double, odometerKm: Int) {
         if (liters <= 0.0 || odometerKm <= 0) {
             postBanner("Enter valid litres and odometer reading")
             return
@@ -448,8 +443,8 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         val mpg = if (delta > 0) (delta / liters) else 0.0
         val entry = FuelEntry(
             id = UUID.randomUUID().toString(),
-            dateLabel = dateLabel.ifBlank { "Today" },
-            timestampMs = System.currentTimeMillis(),
+            dateLabel = refuelDate.recordLabel(),
+            timestampMs = refuelDate.recordTimestamp(),
             liters = liters,
             expense = expense,
             odometerKm = odometerKm,
@@ -492,13 +487,19 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         runCatching {
             ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val code = title.trim().take(2).uppercase().ifBlank { "DC" }
-        val doc = VaultDocument(UUID.randomUUID().toString(), code, title.trim(), subtitle, uri.toString(), expiryEpochMs)
+        val doc = VaultDocument(UUID.randomUUID().toString(), title.trim(), subtitle, uri.toString(), expiryEpochMs)
         val updated = _vaultDocs.value + doc
         _vaultDocs.value = updated
         repo.saveVaultDocs(updated)
         ReminderNotifier.checkAndNotify(ctx, _settings.value, updated, _tyrePressure.value)
         postBanner("Stored '$title' in Document Vault")
+    }
+
+    fun renameVaultDocument(docId: String, title: String) {
+        if (title.isBlank()) return
+        val updated = _vaultDocs.value.map { if (it.id == docId) it.renamed(title) else it }
+        _vaultDocs.value = updated
+        repo.saveVaultDocs(updated)
     }
 
     fun setDocumentExpiry(docId: String, expiryEpochMs: Long) {

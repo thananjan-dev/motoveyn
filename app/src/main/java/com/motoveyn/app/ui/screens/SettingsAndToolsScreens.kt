@@ -269,7 +269,7 @@ fun OnboardingScreen(
 
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Preferred Navigation App (Zero API Key)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Text("Preferred Navigation App", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NavProvider.entries.forEach { prov ->
                         val active = settings.navProvider == prov

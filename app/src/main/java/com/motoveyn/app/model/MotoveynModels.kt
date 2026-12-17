@@ -1,6 +1,10 @@
 package com.motoveyn.app.model
 
 import android.app.PendingIntent
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 enum class Maneuver(val opcode: Byte, val label: String) {
     TURN_LEFT(73, "Turn Left"),
@@ -115,6 +119,11 @@ data class DiscoveredBike(
     val clusterHint: String = "Segmented LCD"
 )
 
+internal fun LocalDate.recordLabel(): String = format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
+
+internal fun LocalDate.recordTimestamp(zone: ZoneId = ZoneId.systemDefault()): Long =
+    atStartOfDay(zone).toInstant().toEpochMilli()
+
 data class FuelEntry(
     val id: String,
     val dateLabel: String,
@@ -143,7 +152,26 @@ data class ServiceRecord(
     val odometerKm: Int,
     val cost: Double,
     val notes: String
-)
+) {
+    companion object {
+        fun logged(
+            type: ServiceType,
+            date: LocalDate?,
+            odometerKm: Int,
+            cost: Double,
+            notes: String,
+            zone: ZoneId = ZoneId.systemDefault()
+        ) = ServiceRecord(
+            id = UUID.randomUUID().toString(),
+            type = type,
+            dateLabel = date?.recordLabel() ?: "Date unknown",
+            timestampMs = date?.recordTimestamp(zone) ?: 0L,
+            odometerKm = odometerKm,
+            cost = cost.coerceAtLeast(0.0),
+            notes = notes.trim()
+        )
+    }
+}
 
 data class RepairTask(
     val id: String,
@@ -154,12 +182,19 @@ data class RepairTask(
 
 data class VaultDocument(
     val id: String,
-    val shortCode: String,
     val title: String,
     val subtitle: String,
     val uriString: String? = null,
     val expiryEpochMs: Long = 0L
-)
+) {
+    val shortCode: String get() = title.take(2).uppercase().ifBlank { "DC" }
+
+    fun renamed(name: String): VaultDocument {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return this
+        return copy(title = trimmed)
+    }
+}
 
 data class ParkingPin(
     val lat: Double,

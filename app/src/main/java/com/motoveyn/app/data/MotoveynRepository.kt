@@ -167,7 +167,6 @@ class MotoveynRepository(context: Context) {
                 val o = arr.getJSONObject(i)
                 VaultDocument(
                     id = o.getString("id"),
-                    shortCode = o.getString("shortCode"),
                     title = o.getString("title"),
                     subtitle = o.getString("subtitle"),
                     uriString = o.optString("uriString").takeIf { it.isNotBlank() },

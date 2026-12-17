@@ -73,7 +73,7 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
             onTopIcon2 = ::save
         ) {
             Text(settings.bikeModel, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = colors.inkPrimary)
-            SetupDate("Purchase date", purchase) { purchase = it }
+            GarageDateField("Purchase date", purchase) { purchase = it }
             KmField("Current odometer (km)", current) { current = it }
             Text("Previous service", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = colors.inkPrimary)
             Text(
@@ -93,7 +93,7 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
                     }
                 }
             }
-            SetupDate("Service date", serviced) { serviced = it }
+            GarageDateField("Service date", serviced) { serviced = it }
             KmField("Odometer at service (km)", previous) { previous = it }
             if (error != null) Text(error, color = colors.inkPrimary, fontSize = 13.sp)
             Surface(
@@ -122,18 +122,20 @@ private fun KmField(label: String, value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SetupDate(label: String, value: String, onChange: (String) -> Unit) {
+internal fun GarageDateField(label: String, value: String, allowClear: Boolean = true, onChange: (String) -> Unit) {
     val colors = LocalMotoveynColors.current
     val context = LocalContext.current
     val date = runCatching { LocalDate.parse(value) }.getOrNull()
     val initial = date ?: LocalDate.now()
     Surface(
         onClick = {
-            DatePickerDialog(context, { _, year, month, day ->
+            val theme = if (colors.isDark) android.R.style.Theme_Material_Dialog_Alert
+                else android.R.style.Theme_Material_Light_Dialog_Alert
+            DatePickerDialog(context, theme, { _, year, month, day ->
                 onChange(LocalDate.of(year, month + 1, day).toString())
             }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
                 datePicker.maxDate = System.currentTimeMillis()
-                if (date != null) setButton(DatePickerDialog.BUTTON_NEUTRAL, "Clear") { _, _ -> onChange("") }
+                if (allowClear && date != null) setButton(DatePickerDialog.BUTTON_NEUTRAL, "Clear") { _, _ -> onChange("") }
                 show()
             }
         },

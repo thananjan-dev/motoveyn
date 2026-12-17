@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -62,9 +65,15 @@ import com.motoveyn.app.ui.components.MinimalListCard
 import com.motoveyn.app.ui.components.WarmScreenShell
 import com.motoveyn.app.ui.theme.LocalMotoveynColors
 import com.motoveyn.app.viewmodel.MotoveynViewModel
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Screen 03: Fuel & Efficiency (Live USD / LKR / INR formatting + staggered bar chart).
@@ -149,7 +158,7 @@ fun FuelScreen(
             color = colors.bento
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val chartEntries = entries.filter { it.mileageKmPerL > 0 }.take(6).reversed()
+                val chartEntries = validMpgs.sortedByDescending { it.timestampMs }.take(6).reversed()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Last 6 Refuels (km/L)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                     val peak = chartEntries.maxOfOrNull { it.mileageKmPerL }
@@ -260,10 +269,20 @@ fun LogRefuelScreen(
     val settings by vm.settings.collectAsState()
     val sortMode by vm.fuelSortMode.collectAsState()
 
-    var dateText by remember { mutableStateOf("16 Dec 2026") }
+    var refuelDate by rememberSaveable { mutableStateOf(LocalDate.now()) }
     var litersText by remember { mutableStateOf("10.0") }
     var expenseText by remember { mutableStateOf("%.0f".format(settings.currency.defaultPetrolPrice * 10.0)) }
     var odoText by remember { mutableStateOf("${settings.odometerKm + 380}") }
+
+    fun saveRefuel() {
+        vm.addFuelEntry(
+            refuelDate = refuelDate,
+            liters = litersText.toDoubleOrNull() ?: 10.0,
+            expense = expenseText.toDoubleOrNull() ?: (settings.currency.defaultPetrolPrice * 10.0),
+            odometerKm = odoText.toIntOrNull() ?: (settings.odometerKm + 380)
+        )
+        onBack()
+    }
 
     WarmScreenShell(
         greetTop = "Log",
@@ -273,15 +292,7 @@ fun LogRefuelScreen(
         onTopIcon1 = onBack,
         topIcon2 = Icons.Rounded.Check,
         topIcon2Desc = "Save",
-        onTopIcon2 = {
-            vm.addFuelEntry(
-                dateLabel = dateText,
-                liters = litersText.toDoubleOrNull() ?: 10.0,
-                expense = expenseText.toDoubleOrNull() ?: (settings.currency.defaultPetrolPrice * 10.0),
-                odometerKm = odoText.toIntOrNull() ?: (settings.odometerKm + 380)
-            )
-            onBack()
-        }
+        onTopIcon2 = ::saveRefuel
     ) {
         val fieldColors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.bento,
@@ -293,15 +304,9 @@ fun LogRefuelScreen(
             focusedLabelColor = colors.accent,
             unfocusedLabelColor = colors.inkSecondary
         )
-        OutlinedTextField(
-            value = dateText,
-            onValueChange = { dateText = it },
-            label = { Text("Refill Date (Backdate supported)") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = fieldColors,
-            modifier = Modifier.fillMaxWidth()
-        )
+        GarageDateField("Refuel date", refuelDate.toString(), allowClear = false) {
+            refuelDate = LocalDate.parse(it)
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
@@ -377,15 +382,7 @@ fun LogRefuelScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable {
-                    vm.addFuelEntry(
-                        dateLabel = dateText,
-                        liters = litersText.toDoubleOrNull() ?: 10.0,
-                        expense = expenseText.toDoubleOrNull() ?: (settings.currency.defaultPetrolPrice * 10.0),
-                        odometerKm = odoText.toIntOrNull() ?: (settings.odometerKm + 380)
-                    )
-                    onBack()
-                },
+                .clickable(onClick = ::saveRefuel),
             shape = RoundedCornerShape(16.dp),
             color = colors.accent
         ) {
@@ -849,7 +846,6 @@ fun ServiceLogScreen(
     val settings by vm.settings.collectAsState()
     val records by vm.serviceRecords.collectAsState()
 
-    val todayLabel = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date()) }
 
     // 0 = Log Service Record, 1 = Setup Last Service Baseline
     val next = settings.nextService(records)
@@ -859,7 +855,7 @@ fun ServiceLogScreen(
 
     // Log Service form state
     var selectedType by remember { mutableStateOf(next?.type ?: ServiceType.ENGINE_OIL) }
-    var dateText by remember { mutableStateOf(todayLabel) }
+    var serviceDate by rememberSaveable { mutableStateOf(LocalDate.now()) }
     var serviceOdoText by remember { mutableStateOf(if (settings.odometerKm > 0) settings.odometerKm.toString() else "") }
     var costText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
@@ -913,7 +909,7 @@ fun ServiceLogScreen(
                 val odo = serviceOdoText.toIntOrNull() ?: settings.odometerKm
                 vm.addServiceRecord(
                     type = selectedType,
-                    dateLabel = dateText,
+                    serviceDate = serviceDate,
                     odometerKm = odo,
                     cost = costText.toDoubleOrNull() ?: 0.0,
                     notes = notesText
@@ -999,15 +995,9 @@ fun ServiceLogScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = dateText,
-                onValueChange = { dateText = it },
-                label = { Text("Service Date (Backdate supported)") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
+            GarageDateField("Service date", serviceDate.toString(), allowClear = false) {
+                serviceDate = LocalDate.parse(it)
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1048,7 +1038,7 @@ fun ServiceLogScreen(
                         val odo = serviceOdoText.toIntOrNull() ?: settings.odometerKm
                         vm.addServiceRecord(
                             type = selectedType,
-                            dateLabel = dateText,
+                            serviceDate = serviceDate,
                             odometerKm = odo,
                             cost = costText.toDoubleOrNull() ?: 0.0,
                             notes = notesText
@@ -1231,6 +1221,7 @@ fun ServiceLogScreen(
 /**
  * Screen 06: Dedicated Document Vault (Digital Glovebox — AES-256 Offline).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentVaultScreen(
     vm: MotoveynViewModel,
@@ -1239,11 +1230,66 @@ fun DocumentVaultScreen(
 ) {
     val colors = LocalMotoveynColors.current
     val docs by vm.vaultDocs.collectAsState()
+    val resolver = LocalContext.current.contentResolver
+    var pendingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Bike Document"
-            vm.addVaultDocument(fileName, "Stored locally · Tap to open", uri)
+        pendingUri = uri
+    }
+    val existing = docs.firstOrNull { it.id == editingId }
+    val uri = pendingUri
+    if (uri != null || existing != null) {
+        var name by rememberSaveable(uri, editingId) { mutableStateOf(existing?.title) }
+        LaunchedEffect(uri) {
+            if (uri != null && name == null) {
+                val displayName = withContext(Dispatchers.IO) {
+                    runCatching {
+                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull()
+                }
+                name = displayName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Bike Document"
+            }
         }
+        fun dismiss() {
+            editingId = null
+            pendingUri = null
+        }
+        AlertDialog(
+            onDismissRequest = { dismiss() },
+            title = { Text(if (existing == null) "Add document" else "Rename document") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name.orEmpty(),
+                        onValueChange = { name = it },
+                        enabled = name != null,
+                        label = { Text("Document name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Insurance", "RC Book", "Driving License", "PUC", "Revenue License").forEach { preset ->
+                            FilterChip(
+                                selected = name == preset,
+                                onClick = { name = preset },
+                                enabled = name != null,
+                                label = { Text(preset) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !name.isNullOrBlank(), onClick = {
+                    val title = name.orEmpty().trim()
+                    if (uri != null) vm.addVaultDocument(title, "Stored locally · Tap to open", uri)
+                    else if (existing != null) vm.renameVaultDocument(existing.id, title)
+                    dismiss()
+                }) { Text(if (existing == null) "Add" else "Save") }
+            },
+            dismissButton = { TextButton(onClick = { dismiss() }) { Text("Cancel") } }
+        )
     }
 
     WarmScreenShell(
@@ -1326,6 +1372,9 @@ fun DocumentVaultScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(doc.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                             Text("${doc.subtitle} · $expiryText", fontSize = 11.sp, color = colors.inkSecondary)
+                        }
+                        IconButton(onClick = { editingId = doc.id }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Rename ${doc.title}", tint = colors.inkPrimary)
                         }
                         Surface(
                             modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
