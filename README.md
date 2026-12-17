@@ -46,7 +46,7 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 
 | Category | What it does |
 | :--- | :--- |
-| **Cluster BLE Bridge** | Auto-connects to the NS200 OTC Engineering BLE service on ignition ON, negotiates MTU, streams 5 s battery/telemetry heartbeats, and supports custom welcome banners. |
+| **Cluster BLE Bridge** | Auto-connects to the NS200 OTC Engineering BLE service on ignition ON, negotiates MTU and streams 5 s battery/telemetry heartbeats. |
 | **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`, with `<100m` proximity blink opcode and 1-tap Stop Nav / Clear LCD. |
 | **WhatsApp & Cellular Calls** | Mirrors cellular (with Contacts lookup + missed calls on `0310`) and WhatsApp voice callers (`NAME (WA)`) to the bike cluster with handlebar Short-M Answer / Hold-M Decline. |
 | **Notification Filters & DND** | Independent toggles for WhatsApp, SMS, and Telegram cluster alerts plus **Quiet Ride Mode** to pause chat popups while navigating. |

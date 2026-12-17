@@ -212,8 +212,6 @@ data class AppSettingsState(
     val cellularCallerIdEnabled: Boolean = true,
     val autoConnectOnIgnition: Boolean = true,
     val proximityBlinkUnder100m: Boolean = true,
-    val welcomeBannerEnabled: Boolean = true,
-    val welcomeBannerText: String = "MOTOVEYN",
     val smsAlertsEnabled: Boolean = true,
     val whatsappAlertsEnabled: Boolean = true,
     val telegramAlertsEnabled: Boolean = false,

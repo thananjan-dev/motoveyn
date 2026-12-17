@@ -245,13 +245,6 @@ class MotoveynBleManager private constructor(private val context: Context) {
         }
     }
 
-    private val clearWelcomeBannerRunnable = Runnable {
-        if (currentCallState == CallState.NO_CALL && isLinkReady) {
-            dispatchGeneralPacket(isCallUpdate = true)
-            logPacket("TX", "0x0210", "WELCOME BANNER CLEARED", false)
-        }
-    }
-
     private val ctlReadTimeoutWatchdog = Runnable {
         if (ctlReadPending) {
             ctlReadPending = false
@@ -606,7 +599,6 @@ class MotoveynBleManager private constructor(private val context: Context) {
         mainHandler.removeCallbacks(tbtStreamRunnable)
         mainHandler.removeCallbacks(writeTimeoutWatchdog)
         mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
-        mainHandler.removeCallbacks(clearWelcomeBannerRunnable)
         tbtChar = null
         generalChar = null
         missedCallChar = null
@@ -723,46 +715,6 @@ class MotoveynBleManager private constructor(private val context: Context) {
         } else {
             logPacket("TX", "0x0310", "QUEUED(NO BLE) MISSED CALL (#$missedCallCount)", false)
         }
-    }
-
-    /**
-     * Scrolls custom ASCII text on the NS200 segmented LCD via 0210676e (ACTIVE_CALL slot)
-     * for 4.5 seconds, then automatically clears back to NO_CALL. Never interrupts a real call.
-     */
-    fun sendWelcomeBanner(text: String) {
-        val clean = text.trim().take(24)
-        if (clean.isBlank() || !isLinkReady) return
-        if (currentCallState != CallState.NO_CALL) return
-        val ch = generalChar ?: return
-
-        val batteryPct = readPhoneBatteryPct()
-        val vol = readMediaVolumeLevel()
-        val v2 = OtcPacketBuilder.buildGeneralPacketV2(
-            phoneBatteryPct = batteryPct,
-            volumeLevel = vol,
-            signalBars = 4,
-            callState = CallState.ACTIVE_CALL,
-            callerDisplayName = clean,
-            callAcceptAck = callAcceptCount,
-            callRejectAck = callRejectCount,
-            missedCallCount = missedCallCount
-        )
-        val legacy = OtcPacketBuilder.buildGeneralPacketLegacy(
-            phoneBatteryPct = batteryPct,
-            volumeLevel = vol,
-            signalBars = 4,
-            callState = CallState.ACTIVE_CALL,
-            callerDisplayName = clean,
-            callAcceptAck = callAcceptCount,
-            callRejectAck = callRejectCount,
-            missedCallCount = missedCallCount
-        )
-        enqueueWrite(ch, v2, priority = true)
-        enqueueWrite(ch, legacy, priority = true)
-        logPacket("TX", "0x0210", "WELCOME BANNER '$clean' (4.5s LCD)", false)
-
-        mainHandler.removeCallbacks(clearWelcomeBannerRunnable)
-        mainHandler.postDelayed(clearWelcomeBannerRunnable, 4500L)
     }
 
     fun sendMessageAlert(sender: String, type: AlertType) {
@@ -986,16 +938,6 @@ class MotoveynBleManager private constructor(private val context: Context) {
         dispatchGeneralPacket(isCallUpdate = false)
         mainHandler.removeCallbacks(heartbeatRunnable)
         mainHandler.postDelayed(heartbeatRunnable, GEN_HEARTBEAT_PERIOD_MS)
-
-        // Optional custom welcome banner on connect (0410676e)
-        val settings = com.motoveyn.app.data.MotoveynRepository(context).loadSettings()
-        if (settings.welcomeBannerEnabled && settings.welcomeBannerText.isNotBlank()) {
-            mainHandler.postDelayed({
-                if (isLinkReady && activeTbt == null && currentCallState == CallState.NO_CALL) {
-                    sendWelcomeBanner(settings.welcomeBannerText)
-                }
-            }, 1200L)
-        }
 
         // Start 700ms handlebar M-button polling on 0a10676e
         if (buttonChar != null) {

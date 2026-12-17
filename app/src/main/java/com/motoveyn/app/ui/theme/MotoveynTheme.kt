@@ -46,7 +46,7 @@ val LocalMotoveynColors = staticCompositionLocalOf {
         onInkPrimary = Color(0xFFFFFFFF),
         inkSecondary = Color(0xFF595954),
         inkMuted = Color(0xFF6B6B65),
-        accent = Color(0xFFD95D1E),
+        accent = Color(0xFFAA4311),
         onAccent = Color(0xFFFFFFFF),
         accentContainer = Color(0xFFFBE4D6),
         onAccentContainer = Color(0xFF5C2205),
@@ -69,13 +69,13 @@ fun MotoveynTheme(
         useDynamic && darkTheme -> dynamicDarkColorScheme(context)
         useDynamic && !darkTheme -> dynamicLightColorScheme(context)
         darkTheme -> darkColorScheme(
-            primary = Color(0xFFE8702A),
-            onPrimary = Color.White,
+            primary = Color(0xFFFFA775),
+            onPrimary = Color(0xFF401600),
             background = Color(0xFF000000),
             surface = Color(0xFF121214)
         )
         else -> lightColorScheme(
-            primary = Color(0xFFD95D1E),
+            primary = Color(0xFFAA4311),
             onPrimary = Color.White,
             background = Color(0xFFF1F0EC),
             surface = Color(0xFFFFFFFF)
@@ -83,8 +83,8 @@ fun MotoveynTheme(
     }
 
     // Derive dynamic Material You accent while preserving the exact Warm Minimalist & OLED Dark surfaces
-    val accentColor = if (useDynamic) m3Scheme.primary else Color(0xFFD95D1E)
-    val onAccentColor = if (useDynamic) m3Scheme.onPrimary else Color.White
+    val accentColor = m3Scheme.primary
+    val onAccentColor = m3Scheme.onPrimary
     val accentContainerColor = if (useDynamic) m3Scheme.primaryContainer else Color(0xFFFBE4D6)
     val onAccentContainerColor = if (useDynamic) m3Scheme.onPrimaryContainer else Color(0xFF5C2205)
 

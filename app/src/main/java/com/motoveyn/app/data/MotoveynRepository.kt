@@ -39,8 +39,6 @@ class MotoveynRepository(context: Context) {
             cellularCallerIdEnabled = prefs.getBoolean("cellularCallerIdEnabled", true),
             autoConnectOnIgnition = prefs.getBoolean("autoConnectOnIgnition", true),
             proximityBlinkUnder100m = prefs.getBoolean("proximityBlinkUnder100m", true),
-            welcomeBannerEnabled = prefs.getBoolean("welcomeBannerEnabled", true),
-            welcomeBannerText = prefs.getString("welcomeBannerText", "MOTOVEYN") ?: "MOTOVEYN",
             smsAlertsEnabled = prefs.getBoolean("smsAlertsEnabled", true),
             whatsappAlertsEnabled = prefs.getBoolean("whatsappAlertsEnabled", true),
             telegramAlertsEnabled = prefs.getBoolean("telegramAlertsEnabled", false),
@@ -70,8 +68,6 @@ class MotoveynRepository(context: Context) {
             .putBoolean("cellularCallerIdEnabled", s.cellularCallerIdEnabled)
             .putBoolean("autoConnectOnIgnition", s.autoConnectOnIgnition)
             .putBoolean("proximityBlinkUnder100m", s.proximityBlinkUnder100m)
-            .putBoolean("welcomeBannerEnabled", s.welcomeBannerEnabled)
-            .putString("welcomeBannerText", s.welcomeBannerText)
             .putBoolean("smsAlertsEnabled", s.smsAlertsEnabled)
             .putBoolean("whatsappAlertsEnabled", s.whatsappAlertsEnabled)
             .putBoolean("telegramAlertsEnabled", s.telegramAlertsEnabled)

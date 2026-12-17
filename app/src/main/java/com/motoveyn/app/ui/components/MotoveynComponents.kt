@@ -14,6 +14,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -535,23 +540,26 @@ fun MotoveynToggleRow(
         border = BorderStroke(1.dp, colors.strokeSubtle)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                Text(subtitle, fontSize = 11.sp, color = colors.inkSecondary)
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Text(subtitle, fontSize = 12.sp, color = colors.inkSecondary)
             }
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = colors.onAccent,
                     checkedTrackColor = colors.accent,
-                    uncheckedThumbColor = if (colors.isDark) Color(0xFFB0B0B8) else Color.White,
+                    uncheckedThumbColor = colors.inkSecondary,
                     uncheckedTrackColor = colors.strokeSubtle,
-                    uncheckedBorderColor = Color.Transparent
+                    uncheckedBorderColor = colors.inkMuted
                 )
             )
         }
@@ -579,7 +587,8 @@ fun MotoveynBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(top = 8.dp, bottom = 10.dp, start = 12.dp, end = 12.dp),
+                .selectableGroup()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             items.forEach { (route, label) ->
@@ -588,10 +597,10 @@ fun MotoveynBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(route) }
-                        .padding(vertical = 4.dp),
+                        .selectable(active, role = Role.Tab) { onSelect(route) }
+                        .heightIn(min = 48.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                 ) {
                     Box(
                         modifier = Modifier

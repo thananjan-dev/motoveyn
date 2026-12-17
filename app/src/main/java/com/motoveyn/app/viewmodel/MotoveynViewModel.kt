@@ -228,13 +228,6 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
     }
     fun toggleProximityBlink() = updateSettings { it.copy(proximityBlinkUnder100m = !it.proximityBlinkUnder100m) }
-    fun toggleWelcomeBanner() = updateSettings { it.copy(welcomeBannerEnabled = !it.welcomeBannerEnabled) }
-    fun setWelcomeBannerText(text: String) = updateSettings { it.copy(welcomeBannerText = text.take(24)) }
-    fun testWelcomeBanner() {
-        val text = _settings.value.welcomeBannerText.ifBlank { "MOTOVEYN" }
-        bleManager.sendWelcomeBanner(text)
-        postBanner("Sent '$text' banner to cluster LCD")
-    }
     fun toggleSmsAlerts() = updateSettings { it.copy(smsAlertsEnabled = !it.smsAlertsEnabled) }
     fun toggleWhatsappAlerts() = updateSettings { it.copy(whatsappAlertsEnabled = !it.whatsappAlertsEnabled) }
     fun toggleTelegramAlerts() = updateSettings { it.copy(telegramAlertsEnabled = !it.telegramAlertsEnabled) }

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -116,37 +118,13 @@ fun HomeScreen(
         if (!hw.bluetoothOn || !hw.locationOn || !hw.notificationAccessGranted) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!hw.bluetoothOn) {
-                    Surface(
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(999.dp)).clickable { vm.openBluetoothSettings() },
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFFFCE8E6)
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("Turn on Bluetooth", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB3261E), maxLines = 1)
-                        }
-                    }
+                    SetupAction("Turn on Bluetooth", Modifier.weight(1f)) { vm.openBluetoothSettings() }
                 }
                 if (!hw.locationOn) {
-                    Surface(
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(999.dp)).clickable { vm.openLocationSettings() },
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFFFEF3C7)
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("Turn on Location", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF92400E), maxLines = 1)
-                        }
-                    }
+                    SetupAction("Turn on location", Modifier.weight(1f)) { vm.openLocationSettings() }
                 }
                 if (!hw.notificationAccessGranted) {
-                    Surface(
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(999.dp)).clickable { vm.openNotificationListenerSettings() },
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFFFCE8E6)
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("Allow Notifications", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB3261E), maxLines = 1)
-                        }
-                    }
+                    SetupAction("Allow notifications", Modifier.weight(1f)) { vm.openNotificationListenerSettings() }
                 }
             }
         }
@@ -932,6 +910,27 @@ fun BleScannerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupAction(label: String, modifier: Modifier, onClick: () -> Unit) {
+    val colors = LocalMotoveynColors.current
+    Surface(
+        modifier = modifier.heightIn(min = 48.dp),
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = colors.accentContainer
+    ) {
+        Box(Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                color = colors.onAccentContainer
+            )
         }
     }
 }
