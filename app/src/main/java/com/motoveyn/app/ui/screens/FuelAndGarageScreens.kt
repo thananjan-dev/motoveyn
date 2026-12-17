@@ -515,13 +515,17 @@ fun GarageScreen(
                             color = colors.inkSecondary
                         )
                     }
-                    Surface(shape = RoundedCornerShape(999.dp), color = if (colors.isDark) colors.card else Color.White) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.card,
+                        border = BorderStroke(1.dp, colors.strokeSubtle)
+                    ) {
                         Text(
-                            text = if (!airSet) "Set up" else if (airRem == 0) "DUE" else "${(airPct * 100).toInt()}% · OK",
+                            text = if (!airSet) "Set up" else if (airRem == 0) "Due" else "${(airPct * 100).toInt()}% · OK",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (airSet && airRem == 0) colors.accent else colors.inkPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -597,9 +601,11 @@ fun GarageScreen(
                                 focusedContainerColor = colors.card,
                                 unfocusedContainerColor = colors.card,
                                 focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = colors.strokeSubtle,
                                 focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary
+                                unfocusedTextColor = colors.inkPrimary,
+                                focusedLabelColor = colors.accent,
+                                unfocusedLabelColor = colors.inkSecondary
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -613,9 +619,11 @@ fun GarageScreen(
                                 focusedContainerColor = colors.card,
                                 unfocusedContainerColor = colors.card,
                                 focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = colors.strokeSubtle,
                                 focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary
+                                unfocusedTextColor = colors.inkPrimary,
+                                focusedLabelColor = colors.accent,
+                                unfocusedLabelColor = colors.inkSecondary
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -1296,14 +1304,14 @@ fun RepairChecklistScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Open Issues", fontSize = 11.sp, color = colors.inkSecondary)
                     Text("$openCount", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.accent)
-                    Text("1 due soon", fontSize = 10.sp, color = colors.inkSecondary)
+                    Text(if (openCount == 0) "All clear" else "Needs attention", fontSize = 10.sp, color = colors.inkSecondary)
                 }
             }
             Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = colors.bento) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Completed", fontSize = 11.sp, color = colors.inkSecondary)
                     Text("$doneCount", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                    Text("All logged", fontSize = 10.sp, color = colors.inkSecondary)
+                    Text(if (doneCount == 0) "None yet" else "Done", fontSize = 10.sp, color = colors.inkSecondary)
                 }
             }
         }

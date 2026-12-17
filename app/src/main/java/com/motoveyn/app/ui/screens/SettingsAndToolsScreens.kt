@@ -1,6 +1,5 @@
 package com.motoveyn.app.ui.screens
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -120,49 +119,20 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Text("Updates Fuel Logs, Cost/km & Petrol Prices.", fontSize = 11.sp, color = colors.inkSecondary)
             }
         }
 
-        // Material You Dynamic Color & OLED Dark Mode Card
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable { vm.toggleDynamicMaterialYou() },
-            shape = RoundedCornerShape(18.dp),
-            color = colors.bento
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Material You Dynamic Color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                    Text(
-                        if (settings.dynamicMaterialYou) "Active · Matches system wallpaper accent" else "Using Terracotta default accent",
-                        fontSize = 11.sp,
-                        color = colors.inkSecondary
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(Color(0xFFD95D1E), Color(0xFF1B63D6), Color(0xFF1B7A4E), Color(0xFF6B42E8)).forEach { c ->
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(c)
-                                .border(1.5.dp, Color.White, CircleShape)
-                        )
-                    }
-                }
-            }
-        }
+        // Material You Dynamic Color & OLED Dark Mode
+        MotoveynToggleRow(
+            title = "Material You Dynamic Color",
+            subtitle = if (settings.dynamicMaterialYou) "Matches your wallpaper accent" else "Using Terracotta default accent",
+            checked = settings.dynamicMaterialYou,
+            onCheckedChange = { vm.toggleDynamicMaterialYou() }
+        )
 
         MotoveynToggleRow(
-            title = "OLED Dark Mode (AMOLED)",
-            subtitle = "Pure #000000 black for night riding",
+            title = "OLED Dark Mode",
+            subtitle = "Pure black background for night rides",
             checked = settings.oledDarkMode,
             onCheckedChange = { vm.toggleOledDarkMode() }
         )
@@ -189,12 +159,12 @@ fun SettingsScreen(
         )
         MotoveynToggleRow(
             title = "<100m Proximity Blink",
-            subtitle = "Hardware blink before Google Maps / Waze turn",
+            subtitle = "Signals turns under 100 m on supported clusters",
             checked = settings.proximityBlinkUnder100m,
             onCheckedChange = { vm.toggleProximityBlink() }
         )
 
-        // Custom Cluster Welcome Banner on Connect (0410676e)
+        // Custom Cluster Welcome Banner on Connect (0210676e)
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.bento) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -204,7 +174,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Cluster Welcome Banner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                        Text("Flashes custom ASCII text for 5s on BLE connect", fontSize = 11.sp, color = colors.inkSecondary)
+                        Text("Scrolls custom text on the NS200 LCD when connected", fontSize = 11.sp, color = colors.inkSecondary)
                     }
                     Switch(
                         checked = settings.welcomeBannerEnabled,
@@ -222,16 +192,18 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = settings.welcomeBannerText,
                             onValueChange = { vm.setWelcomeBannerText(it) },
-                            placeholder = { Text("MOTOVEYN", fontSize = 12.sp) },
+                            placeholder = { Text("MOTOVEYN", fontSize = 12.sp, color = colors.inkSecondary) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = colors.card,
                                 unfocusedContainerColor = colors.card,
                                 focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = colors.strokeSubtle,
                                 focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary
+                                unfocusedTextColor = colors.inkPrimary,
+                                focusedPlaceholderColor = colors.inkSecondary,
+                                unfocusedPlaceholderColor = colors.inkSecondary
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -292,10 +264,10 @@ fun SettingsScreen(
         )
 
         Text("Tools & Setup", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-        MinimalListCard(title = "Bike Onboarding & Cluster Setup", subtitle = "${settings.bikeModel} · ${settings.clusterMode.label}", trailingText = "Open", onClick = { onNavigate("onboarding") })
-        MinimalListCard(title = "Backup & QR Device Migration", subtitle = "AES-256-GCM .pnav · Zero Cloud", trailingText = "Open", onClick = { onNavigate("backup") })
-        MinimalListCard(title = "BLE Diagnostics & LCD Simulator", subtitle = "Test turns, roundabout, WA call & packets", trailingText = "Open", onClick = { onNavigate("diagnostics") })
-        MinimalListCard(title = "Warnings & Emergency SOS", subtitle = "Hardware status + 119/112/1990/1033", trailingText = "Open", onClick = { onNavigate("emergency") })
+        MinimalListCard(title = "Bike Setup & Cluster Mode", subtitle = "${settings.bikeModel} · ${settings.clusterMode.label}", trailingText = "Open", onClick = { onNavigate("onboarding") })
+        MinimalListCard(title = "Encrypted Backup & Restore", subtitle = "Export or restore .pnav file · Offline only", trailingText = "Open", onClick = { onNavigate("backup") })
+        MinimalListCard(title = "BLE Diagnostics & Simulator", subtitle = "Test turns, calls & export debug logs", trailingText = "Open", onClick = { onNavigate("diagnostics") })
+        MinimalListCard(title = "Hardware Status & SOS", subtitle = "Permissions check + emergency quick-dial", trailingText = "Open", onClick = { onNavigate("emergency") })
     }
 }
 
@@ -434,14 +406,14 @@ fun BackupPrivacyScreen(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    placeholder = { Text("Enter PBKDF2 backup passphrase...", fontSize = 12.sp) },
+                    placeholder = { Text("Passphrase (4+ characters)", fontSize = 12.sp) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = colors.card,
                         unfocusedContainerColor = colors.card,
                         focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = colors.strokeSubtle,
                         focusedTextColor = colors.inkPrimary,
                         unfocusedTextColor = colors.inkPrimary,
                         focusedPlaceholderColor = colors.inkSecondary,
@@ -456,10 +428,10 @@ fun BackupPrivacyScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { vm.exportEncryptedBackup(password) },
                         shape = RoundedCornerShape(12.dp),
-                        color = colors.inkPrimary
+                        color = colors.accent
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                            Text("Export .pnav", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                        Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("Export .pnav", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                         }
                     }
                     Surface(
@@ -474,32 +446,14 @@ fun BackupPrivacyScreen(
                                 }
                             },
                         shape = RoundedCornerShape(12.dp),
-                        color = colors.card
+                        color = colors.card,
+                        border = BorderStroke(1.dp, colors.strokeSubtle)
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                             Text("Restore .pnav", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                         }
                     }
                 }
-            }
-        }
-
-        // QR Device Migration Card
-        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
-            Column(
-                modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("QR Device Migration", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                Surface(shape = RoundedCornerShape(14.dp), color = Color.White) {
-                    Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        listOf("█▀█ ▀ █▀█", "█▄█ ▄ █▄█", "▀ ▄▀█ ▄ ▀", "█▀█ ▄ █▀▄").forEach {
-                            Text(it, fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F1F1D))
-                        }
-                    }
-                }
-                Text("Scan from another phone to transfer offline.", fontSize = 11.sp, color = colors.inkSecondary)
             }
         }
 
@@ -509,8 +463,13 @@ fun BackupPrivacyScreen(
             color = colors.card,
             border = BorderStroke(1.dp, colors.strokeSubtle)
         ) {
-            Box(modifier = Modifier.padding(13.dp), contentAlignment = Alignment.Center) {
-                Text("Offline-First · No Account · Zero Telemetry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("100% Offline & Private", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Text(
+                    "Backups are encrypted on-device using AES-256-GCM and saved to Downloads/Motoveyn/. No account or cloud servers are ever used.",
+                    fontSize = 11.sp,
+                    color = colors.inkSecondary
+                )
             }
         }
     }

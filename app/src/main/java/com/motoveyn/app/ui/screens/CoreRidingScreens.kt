@@ -121,8 +121,8 @@ fun HomeScreen(
                         shape = RoundedCornerShape(999.dp),
                         color = Color(0xFFFCE8E6)
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("BT OFF · ENABLE", fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB3261E))
+                        Box(modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text("Turn on Bluetooth", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB3261E), maxLines = 1)
                         }
                     }
                 }
@@ -132,8 +132,8 @@ fun HomeScreen(
                         shape = RoundedCornerShape(999.dp),
                         color = Color(0xFFFEF3C7)
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("GPS OFF · ENABLE", fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E))
+                        Box(modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text("Turn on Location", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF92400E), maxLines = 1)
                         }
                     }
                 }
@@ -143,8 +143,8 @@ fun HomeScreen(
                         shape = RoundedCornerShape(999.dp),
                         color = Color(0xFFFCE8E6)
                     ) {
-                        Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("GRANT NOTIF ACCESS", fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB3261E))
+                        Box(modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text("Allow Notifications", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB3261E), maxLines = 1)
                         }
                     }
                 }
@@ -221,9 +221,9 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Live Bridges", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+            Text("Cluster & Riding", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
             Text(
-                text = "BLE Labs",
+                text = "Diagnostics",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.accent,
@@ -235,9 +235,9 @@ fun HomeScreen(
             icon = Icons.Rounded.TurnRight,
             title = "${settings.navProvider.label} Turn-by-Turn",
             subtitle = when {
-                !hw.notificationAccessGranted -> "Tap to grant Notification Access"
-                nav.isActive -> "Active · ${nav.maneuver.label} in ${nav.distanceMeters}m"
-                else -> "Listening · Start a route in ${settings.navProvider.label}"
+                !hw.notificationAccessGranted -> "Allow Notification Access to mirror turns"
+                nav.isActive -> "${nav.maneuver.label} in ${nav.distanceMeters}m"
+                else -> "Ready · Start a route in ${settings.navProvider.label}"
             },
             trailingIcon = Icons.Rounded.MoreVert,
             onClick = {
@@ -250,9 +250,9 @@ fun HomeScreen(
             icon = Icons.Rounded.Call,
             title = "WhatsApp & Cellular Calls",
             subtitle = when {
-                !hw.notificationAccessGranted -> "Needs Notification Access for WhatsApp calls"
-                settings.whatsappCallsEnabled -> "Ready · Mirrors caller ID to NS200 LCD"
-                else -> "WhatsApp bridge paused in Settings"
+                !hw.notificationAccessGranted -> "Allow Notification Access for WhatsApp calls"
+                settings.whatsappCallsEnabled -> "Mirrors caller ID & handlebar answer"
+                else -> "WhatsApp calls paused in Settings"
             },
             trailingIcon = Icons.Rounded.MoreVert,
             onClick = { onNavigate("call") }
@@ -571,7 +571,7 @@ fun NavigationHubScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Enter destination (opens Maps free)...", fontSize = 13.sp, color = colors.inkSecondary) },
+            placeholder = { Text("Where are you riding?", fontSize = 13.sp, color = colors.inkSecondary) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.inkSecondary) },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
@@ -590,10 +590,10 @@ fun NavigationHubScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { vm.launchExternalNavigation(searchQuery) },
                 shape = RoundedCornerShape(16.dp),
-                color = colors.inkPrimary
+                color = colors.accent
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text("Navigate to \"$searchQuery\" →", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+                    Text("Start Navigation", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                 }
             }
         }
@@ -797,8 +797,15 @@ fun BleScannerScreen(
                     Text("Nearby BLE Devices", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                     Text("Turn NS200 ignition ON and tap Scan", fontSize = 11.sp, color = colors.inkSecondary)
                 }
+                val statusBadge = when {
+                    linkState == BleLinkState.CONNECTED && otcReady -> "Ready"
+                    linkState == BleLinkState.CONNECTED -> "Linking"
+                    linkState == BleLinkState.CONNECTING -> "Connecting"
+                    linkState == BleLinkState.SCANNING -> "Scanning"
+                    else -> "Offline"
+                }
                 AccentPill(
-                    text = if (linkState == BleLinkState.CONNECTED && otcReady) "READY" else linkState.name,
+                    text = statusBadge,
                     pulse = linkState == BleLinkState.SCANNING || linkState == BleLinkState.CONNECTED
                 )
             }
@@ -809,8 +816,8 @@ fun BleScannerScreen(
         if (bikes.isEmpty()) {
             Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.bento) {
                 Text(
-                    if (linkState == BleLinkState.SCANNING) "Scanning nearby Bluetooth LE devices..."
-                    else "No BLE devices scanned yet. Tap \"Start BLE Scan\" below.",
+                    if (linkState == BleLinkState.SCANNING) "Scanning for nearby Bluetooth devices..."
+                    else "Turn your NS200 ignition ON, then tap Scan for Bike.",
                     fontSize = 12.sp,
                     color = colors.inkSecondary,
                     modifier = Modifier.padding(16.dp)
@@ -911,7 +918,7 @@ fun BleScannerScreen(
                 color = colors.accent
             ) {
                 Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(if (linkState == BleLinkState.SCANNING) "Rescan BLE" else "Start BLE Scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
+                    Text(if (linkState == BleLinkState.SCANNING) "Scan Again" else "Scan for Bike", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
                 }
             }
             if (linkState == BleLinkState.CONNECTED || linkState == BleLinkState.SCANNING) {
