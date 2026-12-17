@@ -50,10 +50,13 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 | **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`, with `<100m` proximity blink opcode and 1-tap Stop Nav / Clear LCD. |
 | **WhatsApp & Cellular Calls** | Mirrors cellular (with Contacts lookup + missed calls on `0310`) and WhatsApp voice callers (`NAME (WA)`) to the bike cluster with handlebar Short-M Answer / Hold-M Decline. |
 | **Notification Filters & DND** | Independent toggles for WhatsApp, SMS, and Telegram cluster alerts plus **Quiet Ride Mode** to pause chat popups while navigating. |
-| **Auto Ride & Parking Pin** | Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find My NS200** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
+| **Auto Ride & Parking Pin** | In Garage → Recent Rides, choose Delete and confirm to remove a ride without changing your odometer. Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find My NS200** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
 | **Live Media & Widgets** | Controls Android's active `MediaSession` (with media-key fallback) from the cockpit card, plus a **Quick Settings Tile** and **Home Screen Widget**. |
 | **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
+| **Bike setup** | On first launch, add your purchase date, current odometer and a previous service, or skip and return via Garage → Bike setup. |
+| **NS200 BS6 service schedule** | In Garage → Next service → Last Service Setup, enter the odometer at your last normal or full service and select its type. The next service is 2,500 km later. Normal and full alternate, so full services are 5,000 km apart. Logging individual parts does not reset this cycle. |
 | **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28–32 R PSI`), and local maintenance reminders. |
+| **Owner’s manual** | Open Garage → Digital Glovebox → Owner’s manual to read the [Bajaj NS200 BS6 dual-channel ABS PDF](https://cdn.bajajauto.com/-/media/Assets/bajajauto/customer-service/owners-manual/Owners-Manual-Pdf/Pulsar-NS200.pdf) offline. The February 2023 edition predates Bluetooth. A separate online link covers the 2025 LCD controls on a single-channel variant. |
 | **Digital Glovebox & `.pnav`** | Stores RC, insurance, emission certificate (PUC), and license locally with expiry reminders, plus password-encrypted **AES-256-GCM** `.pnav` backup export and restore. |
 | **Adaptive Theme** | Follows your phone's **Material You** wallpaper accent automatically, with a crisp warm light theme and a true `#000000` OLED dark mode for night rides. |
 
@@ -82,7 +85,7 @@ app/src/main/java/com/motoveyn/app/
 
 ### Local Build
 
-Open the project in Android Studio, or compile a debug APK straight from the terminal:
+Use JDK 17 or newer and Android SDK Platform 37. A clean build fetches Bajaj’s original PDF and verifies its SHA-256 digest before packaging it for offline reading. Open the project in Android Studio, or compile a debug APK straight from the terminal:
 
 ```bash
 ./gradlew assembleDebug

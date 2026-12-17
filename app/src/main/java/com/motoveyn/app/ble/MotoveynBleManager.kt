@@ -1,19 +1,21 @@
 package com.motoveyn.app.ble
 
+import androidx.core.content.edit
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattConnectionSettings
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
-import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -70,7 +72,7 @@ private data class ActiveTbtState(
 )
 
 @SuppressLint("MissingPermission")
-class MotoveynBleManager private constructor(private val context: Context) {
+class MotoveynBleManager private constructor(private val context: Application) {
 
     companion object {
         val OTC_SERVICE_UUID: UUID = UUID.fromString("0010676e-6972-6565-6e69-676e4543544f")
@@ -96,7 +98,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
 
         fun getInstance(context: Context): MotoveynBleManager =
             instance ?: synchronized(this) {
-                instance ?: MotoveynBleManager(context.applicationContext).also { instance = it }
+                instance ?: MotoveynBleManager(context.applicationContext as Application).also { instance = it }
             }
     }
 
@@ -537,7 +539,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
             null
         } ?: return
 
-        prefs.edit().putString("saved_mac", bike.address).putString("saved_name", bike.name).apply()
+        prefs.edit { putString("saved_mac", bike.address).putString("saved_name", bike.name) }
         _connectedDeviceName.value = bike.name
         _connectedDeviceAddress.value = bike.address
         _linkState.value = BleLinkState.CONNECTING
@@ -550,13 +552,19 @@ class MotoveynBleManager private constructor(private val context: Context) {
         mainHandler.post {
             try {
                 closeGattInternal()
-                activeGatt = btDevice.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-                val svcIntent = Intent(context, BikeBleForegroundService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(svcIntent)
+                activeGatt = if (Build.VERSION.SDK_INT >= 37) {
+                    val options = BluetoothGattConnectionSettings.Builder()
+                        .setTransport(BluetoothDevice.TRANSPORT_LE)
+                        .setAutoConnectEnabled(false)
+                        .setAutomaticMtuEnabled(false) // MTU negotiation runs in our connection callback.
+                        .build()
+                    btDevice.connectGatt(options, context.mainExecutor, gattCallback)
                 } else {
-                    context.startService(svcIntent)
+                    @Suppress("DEPRECATION")
+                    btDevice.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
                 }
+                val svcIntent = Intent(context, BikeBleForegroundService::class.java)
+                context.startForegroundService(svcIntent)
             } catch (_: SecurityException) {
                 mainHandler.removeCallbacks(connectTimeoutRunnable)
                 _linkState.value = BleLinkState.DISCONNECTED
@@ -815,10 +823,8 @@ class MotoveynBleManager private constructor(private val context: Context) {
                         MotoveynNotificationListener.answerLiveCall(this)
                     } else {
                         runCatching {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                @Suppress("DEPRECATION")
-                                telecomManager?.acceptRingingCall()
-                            }
+                            @Suppress("DEPRECATION")
+                            telecomManager?.acceptRingingCall()
                         }
                         currentCallState = CallState.ACTIVE_CALL
                         dispatchGeneralPacket(isCallUpdate = true)
@@ -901,13 +907,13 @@ class MotoveynBleManager private constructor(private val context: Context) {
                 @Suppress("DEPRECATION")
                 item.characteristic.value = item.data
                 @Suppress("DEPRECATION")
-                if (gatt.writeCharacteristic(item.characteristic)) BluetoothStatusCodes.SUCCESS else -1
+                if (gatt.writeCharacteristic(item.characteristic)) BluetoothGatt.GATT_SUCCESS else -1
             }
         } catch (_: Exception) {
             -1
         }
 
-        if (statusCode != BluetoothStatusCodes.SUCCESS) {
+        if (statusCode != BluetoothGatt.GATT_SUCCESS) {
             isWriting = false
             mainHandler.removeCallbacks(writeTimeoutWatchdog)
             val maxRetries = if (statusCode == 201) 4 else 2

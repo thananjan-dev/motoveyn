@@ -1,5 +1,6 @@
 package com.motoveyn.app.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.motoveyn.app.model.AppSettingsState
 import com.motoveyn.app.model.ClusterMode
@@ -48,6 +49,11 @@ class MotoveynRepository(context: Context) {
             chainLubeKmSince = prefs.getInt("chainLubeKmSince", 0),
             engineOilKmSince = prefs.getInt("engineOilKmSince", 0),
             airFilterKmSince = prefs.getInt("airFilterKmSince", 0),
+            purchaseDate = prefs.getString("purchaseDate", "").orEmpty(),
+            // Existing installations can open setup from Garage without a first-run interruption.
+            bikeSetupComplete = prefs.getBoolean("bikeSetupComplete", prefs.all.isNotEmpty()),
+            serviceBaselineKm = prefs.getInt("serviceBaselineKm", -1),
+            baselineWasFull = prefs.getBoolean("baselineWasFull", true),
             lastChainLubeOdoKm = prefs.getInt("lastChainLubeOdoKm", -1),
             lastEngineOilOdoKm = prefs.getInt("lastEngineOilOdoKm", -1),
             lastAirFilterOdoKm = prefs.getInt("lastAirFilterOdoKm", -1)
@@ -55,32 +61,36 @@ class MotoveynRepository(context: Context) {
     }
 
     fun saveSettings(s: AppSettingsState) {
-        prefs.edit()
-            .putString("bikeModel", s.bikeModel)
-            .putInt("odometerKm", s.odometerKm)
-            .putFloat("tankLiters", s.tankLiters.toFloat())
-            .putString("clusterMode", s.clusterMode.name)
-            .putString("navProvider", s.navProvider.name)
-            .putString("currency", s.currency.name)
-            .putBoolean("dynamicMaterialYou", s.dynamicMaterialYou)
-            .putBoolean("oledDarkMode", s.oledDarkMode)
-            .putBoolean("whatsappCallsEnabled", s.whatsappCallsEnabled)
-            .putBoolean("cellularCallerIdEnabled", s.cellularCallerIdEnabled)
-            .putBoolean("autoConnectOnIgnition", s.autoConnectOnIgnition)
-            .putBoolean("proximityBlinkUnder100m", s.proximityBlinkUnder100m)
-            .putBoolean("smsAlertsEnabled", s.smsAlertsEnabled)
-            .putBoolean("whatsappAlertsEnabled", s.whatsappAlertsEnabled)
-            .putBoolean("telegramAlertsEnabled", s.telegramAlertsEnabled)
-            .putBoolean("quietRideMode", s.quietRideMode)
-            .putBoolean("autoRideLoggingEnabled", s.autoRideLoggingEnabled)
-            .putBoolean("autoParkingPinEnabled", s.autoParkingPinEnabled)
-            .putInt("chainLubeKmSince", s.chainLubeKmSince)
-            .putInt("engineOilKmSince", s.engineOilKmSince)
-            .putInt("airFilterKmSince", s.airFilterKmSince)
-            .putInt("lastChainLubeOdoKm", s.lastChainLubeOdoKm)
-            .putInt("lastEngineOilOdoKm", s.lastEngineOilOdoKm)
-            .putInt("lastAirFilterOdoKm", s.lastAirFilterOdoKm)
-            .apply()
+        prefs.edit {
+            putString("bikeModel", s.bikeModel)
+            putInt("odometerKm", s.odometerKm)
+            putFloat("tankLiters", s.tankLiters.toFloat())
+            putString("clusterMode", s.clusterMode.name)
+            putString("navProvider", s.navProvider.name)
+            putString("currency", s.currency.name)
+            putBoolean("dynamicMaterialYou", s.dynamicMaterialYou)
+            putBoolean("oledDarkMode", s.oledDarkMode)
+            putBoolean("whatsappCallsEnabled", s.whatsappCallsEnabled)
+            putBoolean("cellularCallerIdEnabled", s.cellularCallerIdEnabled)
+            putBoolean("autoConnectOnIgnition", s.autoConnectOnIgnition)
+            putBoolean("proximityBlinkUnder100m", s.proximityBlinkUnder100m)
+            putBoolean("smsAlertsEnabled", s.smsAlertsEnabled)
+            putBoolean("whatsappAlertsEnabled", s.whatsappAlertsEnabled)
+            putBoolean("telegramAlertsEnabled", s.telegramAlertsEnabled)
+            putBoolean("quietRideMode", s.quietRideMode)
+            putBoolean("autoRideLoggingEnabled", s.autoRideLoggingEnabled)
+            putBoolean("autoParkingPinEnabled", s.autoParkingPinEnabled)
+            putInt("chainLubeKmSince", s.chainLubeKmSince)
+            putInt("engineOilKmSince", s.engineOilKmSince)
+            putInt("airFilterKmSince", s.airFilterKmSince)
+            putString("purchaseDate", s.purchaseDate)
+            putBoolean("bikeSetupComplete", s.bikeSetupComplete)
+            putInt("serviceBaselineKm", s.serviceBaselineKm)
+            putBoolean("baselineWasFull", s.baselineWasFull)
+            putInt("lastChainLubeOdoKm", s.lastChainLubeOdoKm)
+            putInt("lastEngineOilOdoKm", s.lastEngineOilOdoKm)
+            putInt("lastAirFilterOdoKm", s.lastAirFilterOdoKm)
+        }
     }
 
     fun loadFuelEntries(): List<FuelEntry> {
@@ -117,7 +127,7 @@ class MotoveynRepository(context: Context) {
                 put("isFullTank", e.isFullTank)
             })
         }
-        prefs.edit().putString("fuel_json", arr.toString()).apply()
+        prefs.edit { putString("fuel_json", arr.toString()) }
     }
 
     fun loadRepairTasks(): List<RepairTask> {
@@ -146,7 +156,7 @@ class MotoveynRepository(context: Context) {
                 put("isDone", t.isDone)
             })
         }
-        prefs.edit().putString("repairs_json", arr.toString()).apply()
+        prefs.edit { putString("repairs_json", arr.toString()) }
     }
 
     fun loadVaultDocs(): List<VaultDocument> {
@@ -179,7 +189,7 @@ class MotoveynRepository(context: Context) {
                 put("expiryEpochMs", d.expiryEpochMs)
             })
         }
-        prefs.edit().putString("vault_json", arr.toString()).apply()
+        prefs.edit { putString("vault_json", arr.toString()) }
     }
 
     fun loadRecentDestinations(): List<RecentDestination> {
@@ -208,7 +218,7 @@ class MotoveynRepository(context: Context) {
                 put("isFavorite", d.isFavorite)
             })
         }
-        prefs.edit().putString("recents_json", arr.toString()).apply()
+        prefs.edit { putString("recents_json", arr.toString()) }
     }
 
     fun loadServiceRecords(): List<ServiceRecord> {
@@ -243,7 +253,7 @@ class MotoveynRepository(context: Context) {
                 put("notes", r.notes)
             })
         }
-        prefs.edit().putString("service_records_json", arr.toString()).apply()
+        prefs.edit { putString("service_records_json", arr.toString()) }
     }
 
     fun loadParkingPin(): ParkingPin? {
@@ -261,7 +271,7 @@ class MotoveynRepository(context: Context) {
 
     fun saveParkingPin(pin: ParkingPin?) {
         if (pin == null) {
-            prefs.edit().remove("parking_pin_json").apply()
+            prefs.edit { remove("parking_pin_json") }
             return
         }
         val o = JSONObject().apply {
@@ -270,7 +280,7 @@ class MotoveynRepository(context: Context) {
             put("timestampMs", pin.timestampMs)
             put("label", pin.label)
         }
-        prefs.edit().putString("parking_pin_json", o.toString()).apply()
+        prefs.edit { putString("parking_pin_json", o.toString()) }
     }
 
     fun loadRideTrips(): List<RideTrip> {
@@ -307,7 +317,7 @@ class MotoveynRepository(context: Context) {
                 put("topSpeedKmh", t.topSpeedKmh)
             })
         }
-        prefs.edit().putString("ride_trips_json", arr.toString()).apply()
+        prefs.edit { putString("ride_trips_json", arr.toString()) }
     }
 
     fun loadTyrePressure(): TyrePressureState {
@@ -319,11 +329,11 @@ class MotoveynRepository(context: Context) {
     }
 
     fun saveTyrePressure(tp: TyrePressureState) {
-        prefs.edit()
-            .putFloat("tyre_front_psi", tp.frontPsi.toFloat())
-            .putFloat("tyre_rear_psi", tp.rearPsi.toFloat())
-            .putLong("tyre_last_checked_ms", tp.lastCheckedMs)
-            .apply()
+        prefs.edit {
+            putFloat("tyre_front_psi", tp.frontPsi.toFloat())
+            putFloat("tyre_rear_psi", tp.rearPsi.toFloat())
+            putLong("tyre_last_checked_ms", tp.lastCheckedMs)
+        }
     }
 
     fun exportAllAsJson(): String {
@@ -340,6 +350,9 @@ class MotoveynRepository(context: Context) {
             put("tyre_rear_psi", prefs.getFloat("tyre_rear_psi", 30.0f).toDouble())
             put("tyre_last_checked_ms", prefs.getLong("tyre_last_checked_ms", 0L))
             put("currency", prefs.getString("currency", "LKR"))
+            put("purchaseDate", prefs.getString("purchaseDate", ""))
+            put("serviceBaselineKm", prefs.getInt("serviceBaselineKm", -1))
+            put("baselineWasFull", prefs.getBoolean("baselineWasFull", true))
             put("odometerKm", prefs.getInt("odometerKm", 0))
         }.toString()
     }
@@ -347,22 +360,26 @@ class MotoveynRepository(context: Context) {
     fun importAllFromJson(jsonStr: String): Boolean {
         return runCatching {
             val o = JSONObject(jsonStr)
-            val ed = prefs.edit()
-            if (o.has("fuel_json")) ed.putString("fuel_json", o.getString("fuel_json"))
-            if (o.has("service_records_json")) ed.putString("service_records_json", o.getString("service_records_json"))
-            if (o.has("repairs_json")) ed.putString("repairs_json", o.getString("repairs_json"))
-            if (o.has("vault_json")) ed.putString("vault_json", o.getString("vault_json"))
-            if (o.has("recents_json")) ed.putString("recents_json", o.getString("recents_json"))
-            if (o.has("ride_trips_json")) ed.putString("ride_trips_json", o.getString("ride_trips_json"))
-            val pin = o.optString("parking_pin_json", "")
-            if (pin.isNotBlank()) ed.putString("parking_pin_json", pin)
-            if (o.has("tyre_front_psi")) ed.putFloat("tyre_front_psi", o.getDouble("tyre_front_psi").toFloat())
-            if (o.has("tyre_rear_psi")) ed.putFloat("tyre_rear_psi", o.getDouble("tyre_rear_psi").toFloat())
-            if (o.has("tyre_last_checked_ms")) ed.putLong("tyre_last_checked_ms", o.getLong("tyre_last_checked_ms"))
-            val cur = o.optString("currency", "LKR")
-            if (cur == "LKR" || cur == "INR") ed.putString("currency", cur)
-            if (o.has("odometerKm")) ed.putInt("odometerKm", o.getInt("odometerKm"))
-            ed.apply()
+            prefs.edit {
+                if (o.has("fuel_json")) putString("fuel_json", o.getString("fuel_json"))
+                if (o.has("service_records_json")) putString("service_records_json", o.getString("service_records_json"))
+                if (o.has("repairs_json")) putString("repairs_json", o.getString("repairs_json"))
+                if (o.has("vault_json")) putString("vault_json", o.getString("vault_json"))
+                if (o.has("recents_json")) putString("recents_json", o.getString("recents_json"))
+                if (o.has("ride_trips_json")) putString("ride_trips_json", o.getString("ride_trips_json"))
+                val pin = o.optString("parking_pin_json", "")
+                if (pin.isNotBlank()) putString("parking_pin_json", pin)
+                if (o.has("tyre_front_psi")) putFloat("tyre_front_psi", o.getDouble("tyre_front_psi").toFloat())
+                if (o.has("tyre_rear_psi")) putFloat("tyre_rear_psi", o.getDouble("tyre_rear_psi").toFloat())
+                if (o.has("tyre_last_checked_ms")) putLong("tyre_last_checked_ms", o.getLong("tyre_last_checked_ms"))
+                val cur = o.optString("currency", "LKR")
+                if (cur == "LKR" || cur == "INR") putString("currency", cur)
+                if (o.has("purchaseDate")) putString("purchaseDate", o.getString("purchaseDate"))
+                putBoolean("bikeSetupComplete", true)
+                putInt("serviceBaselineKm", o.optInt("serviceBaselineKm", -1))
+                putBoolean("baselineWasFull", o.optBoolean("baselineWasFull", true))
+                if (o.has("odometerKm")) putInt("odometerKm", o.getInt("odometerKm"))
+            }
             true
         }.getOrDefault(false)
     }

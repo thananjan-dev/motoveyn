@@ -28,15 +28,18 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,17 +51,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motoveyn.app.model.FuelSortMode
+import com.motoveyn.app.model.RideTrip
 import com.motoveyn.app.model.ServiceType
+import com.motoveyn.app.model.isNs200Bs6
+import com.motoveyn.app.model.nextService
 import com.motoveyn.app.ui.components.AccentPill
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import com.motoveyn.app.ui.components.BentoMetricTile
 import com.motoveyn.app.ui.components.EaseOutSnappy
 import com.motoveyn.app.ui.components.MinimalListCard
 import com.motoveyn.app.ui.components.WarmScreenShell
 import com.motoveyn.app.ui.theme.LocalMotoveynColors
 import com.motoveyn.app.viewmodel.MotoveynViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Screen 03: Fuel & Efficiency (Live USD / LKR / INR formatting + staggered bar chart).
@@ -408,6 +414,27 @@ fun GarageScreen(
     var frontInput by remember(tyre) { mutableStateOf(tyre.frontPsi.toInt().toString()) }
     var rearInput by remember(tyre) { mutableStateOf(tyre.rearPsi.toInt().toString()) }
 
+    val next = settings.nextService(serviceRecords)
+    var pendingDelete by remember { mutableStateOf<RideTrip?>(null) }
+    pendingDelete?.let { ride ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete ride?") },
+            text = {
+                Text("Remove the ${"%.1f".format(ride.distanceKm)} km ride from ${ride.dateLabel}? Your odometer and service schedule will stay the same.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteRide(ride.id)
+                    pendingDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     val chainSet = settings.lastChainLubeOdoKm >= 0
     val oilSet = settings.lastEngineOilOdoKm >= 0
     val airSet = settings.lastAirFilterOdoKm >= 0
@@ -437,6 +464,12 @@ fun GarageScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("NS200 BS6 · 2025", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+                Text(
+                    text = if (settings.purchaseDate.isBlank()) "Bike setup" else "Bought ${settings.purchaseDate} · Edit",
+                    color = colors.accent,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clickable { onNavigate("bike_setup") }.padding(vertical = 6.dp)
+                )
                 AccentPill(
                     text = "${"%,d".format(settings.odometerKm)} km · ${tyre.frontPsi.toInt()}/${tyre.rearPsi.toInt()} PSI",
                     useDark = true,
@@ -455,6 +488,21 @@ fun GarageScreen(
                     Icon(Icons.Rounded.Add, contentDescription = "Log Service", tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
                 }
             }
+        }
+
+        if (settings.isNs200Bs6) {
+            val detail = when {
+                next == null -> "Enter your last service to start the 2,500 km cycle"
+                next.remainingKm < 0 -> "${"%,d".format(-next.remainingKm)} km overdue"
+                next.remainingKm == 0L -> "Due now"
+                else -> "${"%,d".format(next.remainingKm)} km remaining"
+            }
+            MinimalListCard(
+                title = next?.let { "${it.type.label} at ${"%,d".format(it.dueKm)} km" } ?: "Next service",
+                subtitle = detail,
+                trailingText = if (next == null) "Set up" else "Log",
+                onClick = { onNavigate("service_log") }
+            )
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -679,10 +727,10 @@ fun GarageScreen(
         } else {
             rides.take(3).forEach { ride ->
                 MinimalListCard(
-                    iconText = "${ride.distanceKm.toInt()}k",
                     title = "${"%.1f".format(ride.distanceKm)} km · ${ride.durationMin} min",
                     subtitle = "${ride.dateLabel} · Avg ${ride.avgSpeedKmh.toInt()} · Top ${ride.topSpeedKmh.toInt()} km/h",
-                    trailingText = "Logged"
+                    trailingText = "Delete",
+                    onClick = { pendingDelete = ride }
                 )
             }
         }
@@ -759,6 +807,13 @@ fun GarageScreen(
             )
         }
 
+        MinimalListCard(
+            title = "Owner’s manual",
+            subtitle = "Pulsar NS200 BS6 · Dual-channel ABS",
+            trailingText = "Read offline",
+            onClick = { onNavigate("manual") }
+        )
+
         if (docs.isEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { onNavigate("vault") },
@@ -797,10 +852,13 @@ fun ServiceLogScreen(
     val todayLabel = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date()) }
 
     // 0 = Log Service Record, 1 = Setup Last Service Baseline
-    var activeTab by remember { mutableStateOf(if (settings.lastChainLubeOdoKm < 0 && settings.lastEngineOilOdoKm < 0) 1 else 0) }
+    val next = settings.nextService(records)
+    val needsSetup = if (settings.isNs200Bs6) next == null
+        else settings.lastChainLubeOdoKm < 0 && settings.lastEngineOilOdoKm < 0
+    var activeTab by remember { mutableIntStateOf(if (needsSetup) 1 else 0) }
 
     // Log Service form state
-    var selectedType by remember { mutableStateOf(ServiceType.ENGINE_OIL) }
+    var selectedType by remember { mutableStateOf(next?.type ?: ServiceType.ENGINE_OIL) }
     var dateText by remember { mutableStateOf(todayLabel) }
     var serviceOdoText by remember { mutableStateOf(if (settings.odometerKm > 0) settings.odometerKm.toString() else "") }
     var costText by remember { mutableStateOf("") }
@@ -808,6 +866,8 @@ fun ServiceLogScreen(
 
     // Baseline Setup form state
     var currentOdoText by remember { mutableStateOf(if (settings.odometerKm > 0) settings.odometerKm.toString() else "") }
+    var baselineText by remember { mutableStateOf(settings.serviceBaselineKm.takeIf { it >= 0 }?.toString().orEmpty()) }
+    var baselineWasFull by remember { mutableStateOf(settings.baselineWasFull) }
     var lastChainText by remember { mutableStateOf(if (settings.lastChainLubeOdoKm >= 0) settings.lastChainLubeOdoKm.toString() else "") }
     var lastOilText by remember { mutableStateOf(if (settings.lastEngineOilOdoKm >= 0) settings.lastEngineOilOdoKm.toString() else "") }
     var lastAirText by remember { mutableStateOf(if (settings.lastAirFilterOdoKm >= 0) settings.lastAirFilterOdoKm.toString() else "") }
@@ -823,6 +883,22 @@ fun ServiceLogScreen(
         unfocusedLabelColor = colors.inkSecondary,
         cursorColor = colors.accent
     )
+
+    val currentKm = if (currentOdoText.isBlank()) settings.odometerKm else currentOdoText.toIntOrNull()
+    val baselineKm = if (baselineText.isBlank()) -1 else baselineText.toIntOrNull()
+    val invalidBaseline = currentKm == null || baselineKm == null || baselineKm > currentKm
+    fun saveBaseline() {
+        if (invalidBaseline) return
+        vm.saveServiceBaseline(
+            currentOdoKm = currentKm,
+            serviceBaselineKm = baselineKm,
+            baselineWasFull = baselineWasFull,
+            lastChainOdoKm = lastChainText.toIntOrNull(),
+            lastOilOdoKm = lastOilText.toIntOrNull(),
+            lastAirFilterOdoKm = lastAirText.toIntOrNull()
+        )
+        onBack()
+    }
 
     WarmScreenShell(
         greetTop = "Service",
@@ -844,14 +920,7 @@ fun ServiceLogScreen(
                 )
                 onBack()
             } else {
-                val cur = currentOdoText.toIntOrNull() ?: settings.odometerKm
-                vm.saveServiceBaseline(
-                    currentOdoKm = cur,
-                    lastChainOdoKm = lastChainText.toIntOrNull(),
-                    lastOilOdoKm = lastOilText.toIntOrNull(),
-                    lastAirFilterOdoKm = lastAirText.toIntOrNull()
-                )
-                onBack()
+                saveBaseline()
             }
         }
     ) {
@@ -890,7 +959,11 @@ fun ServiceLogScreen(
             Text("Service Type", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
 
             val row1 = listOf(ServiceType.CHAIN_LUBE, ServiceType.ENGINE_OIL, ServiceType.AIR_FILTER)
-            val row2 = listOf(ServiceType.FULL_SERVICE, ServiceType.OTHER)
+            val row2 = buildList {
+                if (settings.isNs200Bs6) add(ServiceType.NORMAL_SERVICE)
+                add(ServiceType.FULL_SERVICE)
+                add(ServiceType.OTHER)
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row1.forEach { t ->
                     val sel = selectedType == t
@@ -1002,11 +1075,53 @@ fun ServiceLogScreen(
                 value = currentOdoText,
                 onValueChange = { currentOdoText = it.filter { ch -> ch.isDigit() } },
                 label = { Text("Current Bike Odometer (km)") },
+                isError = currentKm == null,
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (settings.isNs200Bs6) {
+                OutlinedTextField(
+                    value = baselineText,
+                    onValueChange = { baselineText = it.filter(Char::isDigit) },
+                    label = { Text("Last normal or full service (km)") },
+                    singleLine = true,
+                    isError = invalidBaseline,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (invalidBaseline) {
+                    Text("Enter a reading at or below the current odometer.", color = colors.inkPrimary)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false, true).forEach { full ->
+                        val selected = full == baselineWasFull
+                        Surface(
+                            selected = selected,
+                            onClick = { baselineWasFull = full },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) colors.accent else colors.bento
+                        ) {
+                            Box(Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (full) "Last was full" else "Last was normal",
+                                    color = if (selected) colors.onAccent else colors.inkPrimary,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "Normal and full services alternate every 2,500 km. A full service comes every 5,000 km. The latest reading from setup or your log sets the schedule.",
+                    fontSize = 12.sp,
+                    color = colors.inkSecondary
+                )
+            }
 
             OutlinedTextField(
                 value = lastChainText,
@@ -1043,14 +1158,7 @@ fun ServiceLogScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
-                        val cur = currentOdoText.toIntOrNull() ?: settings.odometerKm
-                        vm.saveServiceBaseline(
-                            currentOdoKm = cur,
-                            lastChainOdoKm = lastChainText.toIntOrNull(),
-                            lastOilOdoKm = lastOilText.toIntOrNull(),
-                            lastAirFilterOdoKm = lastAirText.toIntOrNull()
-                        )
-                        onBack()
+                        saveBaseline()
                     },
                 shape = RoundedCornerShape(16.dp),
                 color = colors.accent
@@ -1066,7 +1174,7 @@ fun ServiceLogScreen(
         if (records.isEmpty()) {
             Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.bento) {
                 Text(
-                    text = "No service entries yet. Log a Chain Lube, Engine Oil, Air Filter, or Full Service above to build your NS200 history.",
+                    text = "No service entries yet. Log a service above to start your maintenance history.",
                     fontSize = 12.sp,
                     color = colors.inkSecondary,
                     modifier = Modifier.padding(14.dp)

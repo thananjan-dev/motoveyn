@@ -41,6 +41,7 @@ import com.motoveyn.app.ui.components.MotoveynBottomBar
 import com.motoveyn.app.ui.components.MotoveynBrandLogo
 import com.motoveyn.app.ui.screens.BackupPrivacyScreen
 import com.motoveyn.app.ui.screens.BleScannerScreen
+import com.motoveyn.app.ui.screens.BikeSetupScreen
 import com.motoveyn.app.ui.screens.CallBridgeScreen
 import com.motoveyn.app.ui.screens.DiagnosticsScreen
 import com.motoveyn.app.ui.screens.DocumentVaultScreen
@@ -50,6 +51,7 @@ import com.motoveyn.app.ui.screens.HomeScreen
 import com.motoveyn.app.ui.screens.LogRefuelScreen
 import com.motoveyn.app.ui.screens.NavigationHubScreen
 import com.motoveyn.app.ui.screens.OnboardingScreen
+import com.motoveyn.app.ui.screens.OwnerManualScreen
 import com.motoveyn.app.ui.screens.RepairChecklistScreen
 import com.motoveyn.app.ui.screens.ServiceLogScreen
 import com.motoveyn.app.ui.screens.SettingsScreen
@@ -71,7 +73,11 @@ class MainActivity : ComponentActivity() {
                 darkTheme = settings.oledDarkMode,
                 dynamicColor = settings.dynamicMaterialYou
             ) {
-                MotoveynAppRoot(vm)
+                if (settings.bikeSetupComplete) {
+                    MotoveynAppRoot(vm)
+                } else {
+                    BikeSetupScreen(vm, firstRun = true, onClose = vm::skipBikeSetup)
+                }
             }
         }
     }
@@ -102,7 +108,7 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
     val activeBottomTab = when (currentRoute) {
         "home", "call", "navhub", "scanner" -> "home"
         "fuel", "logrefuel" -> "fuel"
-        "garage", "vault", "repairs", "emergency", "service_log" -> "garage"
+        "garage", "manual", "bike_setup", "vault", "repairs", "emergency", "service_log" -> "garage"
         else -> "settings"
     }
 
@@ -160,6 +166,12 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
                     enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
                 ) {
                     LogRefuelScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
+                composable("manual") {
+                    OwnerManualScreen { navController.popBackStack() }
+                }
+                composable("bike_setup") {
+                    BikeSetupScreen(vm, firstRun = false, onClose = { navController.popBackStack() })
                 }
                 composable("garage") {
                     GarageScreen(vm = vm, onNavigate = { navController.navigate(it) })

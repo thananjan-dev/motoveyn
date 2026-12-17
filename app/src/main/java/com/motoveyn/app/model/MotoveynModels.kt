@@ -130,6 +130,7 @@ enum class ServiceType(val label: String, val shortCode: String, val defaultInte
     CHAIN_LUBE("Chain Lube", "CL", 500),
     ENGINE_OIL("Engine Oil", "EO", 5000),
     AIR_FILTER("Air Filter", "AF", 10000),
+    NORMAL_SERVICE("Normal Service", "NS", 2500),
     FULL_SERVICE("Full Service", "FS", 5000),
     OTHER("Other Service", "SV", 5000)
 }
@@ -221,6 +222,10 @@ data class AppSettingsState(
     val chainLubeKmSince: Int = 0,
     val engineOilKmSince: Int = 0,
     val airFilterKmSince: Int = 0,
+    val purchaseDate: String = "",
+    val bikeSetupComplete: Boolean = false,
+    val serviceBaselineKm: Int = -1,
+    val baselineWasFull: Boolean = true,
     val lastChainLubeOdoKm: Int = -1,
     val lastEngineOilOdoKm: Int = -1,
     val lastAirFilterOdoKm: Int = -1

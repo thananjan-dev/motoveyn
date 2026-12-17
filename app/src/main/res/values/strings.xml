@@ -1,4 +1,12 @@
 <resources>
     <string name="app_name">Motoveyn</string>
     <string name="notif_listener_label">Motoveyn Navigation &amp; Call Bridge</string>
+    <string name="widget_title">MOTOVEYN · NS200</string>
+    <string name="widget_idle">IDLE</string>
+    <string name="widget_range_label">FUEL RANGE</string>
+    <string name="widget_range_empty">-- km</string>
+    <string name="widget_service_label">NEXT SERVICE</string>
+    <string name="widget_setup">Set up</string>
+    <string name="widget_pin_label">PARKING PIN</string>
+    <string name="widget_no_pin">Not pinned</string>
 </resources>

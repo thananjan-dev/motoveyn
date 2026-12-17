@@ -1,13 +1,15 @@
 package com.motoveyn.app.service
 
+import androidx.core.content.edit
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.os.Build
 import androidx.core.app.NotificationCompat
+import com.motoveyn.app.data.MotoveynRepository
 import com.motoveyn.app.model.AppSettingsState
 import com.motoveyn.app.model.TyrePressureState
 import com.motoveyn.app.model.VaultDocument
+import com.motoveyn.app.model.nextService
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,6 +32,16 @@ object ReminderNotifier {
         ensureChannel(context)
         val now = System.currentTimeMillis()
 
+        val next = settings.nextService(MotoveynRepository(context).loadServiceRecords())
+        if (next != null && next.remainingKm <= 0) {
+            postOnce(
+                context,
+                key = "scheduled_service",
+                notifId = 3105,
+                title = "NS200 ${next.type.label} due",
+                body = "Scheduled at ${next.dueKm} km. Current odometer: ${settings.odometerKm} km."
+            )
+        }
         if (settings.lastChainLubeOdoKm >= 0 && settings.chainLubeKmSince >= 500) {
             postOnce(
                 context,
@@ -112,18 +124,16 @@ object ReminderNotifier {
 
         runCatching {
             mgr.notify(notifId, notif)
-            prefs.edit().putLong(key, now).apply()
+            prefs.edit { putLong(key, now) }
         }
     }
 
     private fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Maintenance & Document Alerts",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
-        }
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Maintenance & Document Alerts",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 }

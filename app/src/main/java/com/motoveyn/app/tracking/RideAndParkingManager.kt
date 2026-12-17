@@ -1,12 +1,13 @@
 package com.motoveyn.app.tracking
 
 import android.annotation.SuppressLint
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import android.os.Looper
 import com.motoveyn.app.data.MotoveynRepository
@@ -34,7 +35,7 @@ data class LiveRideStatus(
  * when ignition turns OFF (BLE disconnects).
  */
 @SuppressLint("MissingPermission")
-class RideAndParkingManager private constructor(private val context: Context) {
+class RideAndParkingManager private constructor(private val context: Application) {
 
     companion object {
         @Volatile
@@ -42,7 +43,7 @@ class RideAndParkingManager private constructor(private val context: Context) {
 
         fun getInstance(context: Context): RideAndParkingManager =
             instance ?: synchronized(this) {
-                instance ?: RideAndParkingManager(context.applicationContext).also { instance = it }
+                instance ?: RideAndParkingManager(context.applicationContext as Application).also { instance = it }
             }
     }
 
@@ -180,6 +181,12 @@ class RideAndParkingManager private constructor(private val context: Context) {
         repo.saveParkingPin(null)
     }
 
+    fun deleteRide(id: String) {
+        val updated = _rideTrips.value.filterNot { it.id == id }
+        repo.saveRideTrips(updated)
+        _rideTrips.value = updated
+    }
+
     fun reloadFromRepo() {
         _parkingPin.value = repo.loadParkingPin()
         _rideTrips.value = repo.loadRideTrips()
@@ -187,7 +194,7 @@ class RideAndParkingManager private constructor(private val context: Context) {
 
     fun openWalkBackToBike(): Boolean {
         val pin = _parkingPin.value ?: return false
-        val navUri = Uri.parse("google.navigation:q=${pin.lat},${pin.lon}&mode=w")
+        val navUri = "google.navigation:q=${pin.lat},${pin.lon}&mode=w".toUri()
         val navIntent = Intent(Intent.ACTION_VIEW, navUri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -195,7 +202,7 @@ class RideAndParkingManager private constructor(private val context: Context) {
             context.startActivity(navIntent)
             true
         }.getOrElse {
-            val geoUri = Uri.parse("geo:${pin.lat},${pin.lon}?q=${pin.lat},${pin.lon}(NS200+Parked)")
+            val geoUri = "geo:${pin.lat},${pin.lon}?q=${pin.lat},${pin.lon}(NS200+Parked)".toUri()
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, geoUri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

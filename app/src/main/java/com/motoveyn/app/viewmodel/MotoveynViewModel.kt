@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.location.LocationManager
 import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -216,6 +217,27 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         MotoveynWidgetProvider.requestRefresh(getApplication())
     }
 
+    fun skipBikeSetup() = updateSettings { it.copy(bikeSetupComplete = true) }
+
+    fun saveBikeSetup(
+        purchaseDate: String,
+        currentKm: Int,
+        previousKm: Int?,
+        previousType: ServiceType,
+        previousDate: String
+    ) {
+        if (previousKm != null) {
+            addServiceRecord(previousType, previousDate.ifBlank { "Date unknown" }, previousKm, 0.0, "")
+        }
+        updateSettings {
+            recalculateMaintenance(
+                it.copy(purchaseDate = purchaseDate, odometerKm = currentKm, bikeSetupComplete = true),
+                _serviceRecords.value
+            )
+        }
+        postBanner("Bike details saved")
+    }
+
     fun setCurrency(currency: CurrencyOption) = updateSettings { it.copy(currency = currency) }
     fun setClusterMode(mode: ClusterMode) = updateSettings { it.copy(clusterMode = mode) }
     fun setNavProvider(provider: NavProvider) = updateSettings { it.copy(navProvider = provider) }
@@ -232,6 +254,11 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     fun toggleWhatsappAlerts() = updateSettings { it.copy(whatsappAlertsEnabled = !it.whatsappAlertsEnabled) }
     fun toggleTelegramAlerts() = updateSettings { it.copy(telegramAlertsEnabled = !it.telegramAlertsEnabled) }
     fun toggleQuietRideMode() = updateSettings { it.copy(quietRideMode = !it.quietRideMode) }
+    fun deleteRide(id: String) {
+        rideManager.deleteRide(id)
+        postBanner("Ride removed from history")
+    }
+
     fun toggleAutoRideLogging() = updateSettings { it.copy(autoRideLoggingEnabled = !it.autoRideLoggingEnabled) }
     fun toggleAutoParkingPin() = updateSettings { it.copy(autoParkingPinEnabled = !it.autoParkingPinEnabled) }
 
@@ -295,6 +322,8 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
      */
     fun saveServiceBaseline(
         currentOdoKm: Int,
+        serviceBaselineKm: Int,
+        baselineWasFull: Boolean,
         lastChainOdoKm: Int?,
         lastOilOdoKm: Int?,
         lastAirFilterOdoKm: Int?
@@ -306,6 +335,8 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         updateSettings { s ->
             val updated = s.copy(
                 odometerKm = currentOdoKm,
+                serviceBaselineKm = serviceBaselineKm,
+                baselineWasFull = baselineWasFull,
                 lastChainLubeOdoKm = lastChainOdoKm ?: s.lastChainLubeOdoKm,
                 lastEngineOilOdoKm = lastOilOdoKm ?: s.lastEngineOilOdoKm,
                 lastAirFilterOdoKm = lastAirFilterOdoKm ?: s.lastAirFilterOdoKm
@@ -483,7 +514,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             postBanner("No file linked to ${doc.title}")
             return
         }
-        val uri = Uri.parse(rawUri)
+        val uri = rawUri.toUri()
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, getApplication<Application>().contentResolver.getType(uri) ?: "*/*")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -596,9 +627,9 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
 
         val encoded = Uri.encode(q)
         val uri = if (_settings.value.navProvider == NavProvider.WAZE) {
-            Uri.parse("https://waze.com/ul?q=$encoded&navigate=yes")
+            "https://waze.com/ul?q=$encoded&navigate=yes".toUri()
         } else {
-            Uri.parse("google.navigation:q=$encoded&mode=d")
+            "google.navigation:q=$encoded&mode=d".toUri()
         }
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -612,7 +643,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
 
     // --- Real Emergency Dialer ---
     fun dialEmergency(number: String) {
-        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+        val intent = Intent(Intent.ACTION_DIAL, "tel:$number".toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { getApplication<Application>().startActivity(intent) }

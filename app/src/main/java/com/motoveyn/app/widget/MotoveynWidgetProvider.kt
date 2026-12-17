@@ -12,6 +12,7 @@ import com.motoveyn.app.R
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
+import com.motoveyn.app.model.nextService
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,7 +39,12 @@ class MotoveynWidgetProvider : AppWidgetProvider() {
             val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
             val estRangeKm = if (avgMpg > 0) (avgMpg * settings.tankLiters).toInt() else 0
 
+            val next = settings.nextService(repo.loadServiceRecords())
             val serviceText = when {
+                next != null -> {
+                    val kind = next.type.label.substringBefore(" ")
+                    if (next.remainingKm <= 0) "$kind due" else "$kind ${next.remainingKm} km"
+                }
                 settings.lastChainLubeOdoKm < 0 -> "Set up"
                 settings.chainLubeKmSince >= 500 -> "Chain DUE"
                 settings.lastEngineOilOdoKm >= 0 && settings.engineOilKmSince >= 5000 -> "Oil DUE"

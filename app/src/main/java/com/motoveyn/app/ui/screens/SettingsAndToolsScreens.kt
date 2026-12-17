@@ -197,7 +197,8 @@ fun SettingsScreen(
         )
 
         Text("Tools & Setup", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-        MinimalListCard(title = "Bike Setup & Cluster Mode", subtitle = "${settings.bikeModel} · ${settings.clusterMode.label}", trailingText = "Open", onClick = { onNavigate("onboarding") })
+        MinimalListCard(title = "Bike details", subtitle = "Purchase date and previous service", trailingText = "Edit", onClick = { onNavigate("bike_setup") })
+        MinimalListCard(title = "Cluster & Navigation", subtitle = "${settings.bikeModel} · ${settings.clusterMode.label}", trailingText = "Open", onClick = { onNavigate("onboarding") })
         MinimalListCard(title = "Encrypted Backup & Restore", subtitle = "Export or restore .pnav file · Offline only", trailingText = "Open", onClick = { onNavigate("backup") })
         MinimalListCard(title = "BLE Diagnostics & Simulator", subtitle = "Test turns, calls & export debug logs", trailingText = "Open", onClick = { onNavigate("diagnostics") })
         MinimalListCard(title = "Hardware Status & SOS", subtitle = "Permissions check + emergency quick-dial", trailingText = "Open", onClick = { onNavigate("emergency") })
