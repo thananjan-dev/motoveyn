@@ -651,6 +651,9 @@ class MotoveynBleManager private constructor(private val context: Context) {
                 isTbtStreaming = true
                 mainHandler.removeCallbacks(tbtStreamRunnable)
                 mainHandler.postDelayed(tbtStreamRunnable, TBT_STREAM_CADENCE_MS)
+            } else {
+                isTbtStreaming = false
+                mainHandler.removeCallbacks(tbtStreamRunnable)
             }
             logPacket(
                 "TX",

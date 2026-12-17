@@ -555,7 +555,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             roundaboutExit = exit,
             enableBlink = _settings.value.proximityBlinkUnder100m,
             totalDistanceMeters = meters,
-            continuousStream = true
+            continuousStream = false
         )
         postBanner("Sent ${maneuver.label} (${meters}m) packet")
     }
