@@ -1,6 +1,10 @@
 <div align="center">
   <br />
-  <img src="assets/brand/motoveyn-logo.svg" alt="Motoveyn" width="240" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/motoveyn-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/motoveyn-logo.svg" />
+    <img src="assets/brand/motoveyn-logo.svg" alt="Motoveyn" width="240" />
+  </picture>
   <br /><br />
 
   <p>
