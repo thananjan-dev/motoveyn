@@ -32,6 +32,15 @@ class MotoveynNotificationListener : NotificationListenerService() {
         private const val WAZE_PKG = "com.waze"
         private const val WHATSAPP_PKG = "com.whatsapp"
         private const val WHATSAPP_BIZ_PKG = "com.whatsapp.w4b"
+        private const val TELEGRAM_PKG = "org.telegram.messenger"
+        private const val TELEGRAM_WEB_PKG = "org.telegram.messenger.web"
+        private val SMS_PKGS = setOf(
+            "com.google.android.apps.messaging",
+            "com.android.mms",
+            "com.samsung.android.messaging",
+            "com.oplus.mms",
+            "com.oneplus.mms"
+        )
 
         // Matches "80 m", "80\u00A0m", "1.2 km", "500 ft", "0.3 mi", "200 yd"
         private val DIST_PATTERN = Pattern.compile("(?i)(\\d+(?:[.,]\\d+)?)[\\s\\u00A0]*(km|mi|ft|yd|m)\\b")
@@ -51,6 +60,20 @@ class MotoveynNotificationListener : NotificationListenerService() {
 
         fun clearLiveNav() {
             _liveNav.value = NavigationState(isActive = false, provider = _liveNav.value.provider)
+        }
+
+        fun updateCellularCall(isRinging: Boolean, isActive: Boolean, callerName: String, callerNumber: String) {
+            _liveCall.value = if (isRinging || isActive) {
+                ActiveCallState(
+                    isRinging = isRinging,
+                    isActive = isActive,
+                    callerName = callerName,
+                    callerNumber = callerNumber,
+                    source = CallSource.CELLULAR
+                )
+            } else {
+                ActiveCallState()
+            }
         }
 
         fun simulateCall(callerName: String, source: CallSource, ble: MotoveynBleManager) {
@@ -104,9 +127,11 @@ class MotoveynNotificationListener : NotificationListenerService() {
         val extras = notif.extras ?: return
         val ble = MotoveynBleManager.getInstance(applicationContext)
 
-        when (pkg) {
-            GMAPS_PKG, WAZE_PKG -> handleNavigationNotification(pkg, notif, extras, ble)
-            WHATSAPP_PKG, WHATSAPP_BIZ_PKG -> handleWhatsAppNotification(notif, extras, ble)
+        when {
+            pkg == GMAPS_PKG || pkg == WAZE_PKG -> handleNavigationNotification(pkg, notif, extras, ble)
+            pkg == WHATSAPP_PKG || pkg == WHATSAPP_BIZ_PKG -> handleWhatsAppNotification(notif, extras, ble)
+            pkg == TELEGRAM_PKG || pkg == TELEGRAM_WEB_PKG -> handleChatAlert(notif, extras, ble, isSms = false, isTelegram = true)
+            pkg in SMS_PKGS -> handleChatAlert(notif, extras, ble, isSms = true, isTelegram = false)
         }
     }
 
@@ -249,7 +274,10 @@ class MotoveynNotificationListener : NotificationListenerService() {
             text.contains("video call", true) ||
             text.contains("incoming", true)
 
+        val settings = MotoveynRepository(applicationContext).loadSettings()
+
         if (isCall && title.isNotBlank()) {
+            if (!settings.whatsappCallsEnabled) return
             var answerPi: PendingIntent? = null
             var declinePi: PendingIntent? = null
             notif.actions?.forEach { action ->
@@ -274,6 +302,8 @@ class MotoveynNotificationListener : NotificationListenerService() {
                 isWhatsApp = true
             )
         } else if (
+            settings.whatsappAlertsEnabled &&
+            !(settings.quietRideMode && _liveNav.value.isActive) &&
             (notif.flags and Notification.FLAG_ONGOING_EVENT) == 0 &&
             title.isNotBlank() &&
             !title.equals("WhatsApp", true) &&
@@ -283,6 +313,28 @@ class MotoveynNotificationListener : NotificationListenerService() {
         ) {
             ble.sendMessageAlert(title, AlertType.WHATSAPP)
         }
+    }
+
+    private fun handleChatAlert(
+        notif: Notification,
+        extras: Bundle,
+        ble: MotoveynBleManager,
+        isSms: Boolean,
+        isTelegram: Boolean
+    ) {
+        if ((notif.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+        val settings = MotoveynRepository(applicationContext).loadSettings()
+        if (settings.quietRideMode && _liveNav.value.isActive) return
+        if (isSms && !settings.smsAlertsEnabled) return
+        if (isTelegram && !settings.telegramAlertsEnabled) return
+
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+            ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+            ?: return
+        if (title.isBlank() || title.equals("Messages", true) || title.equals("Telegram", true)) return
+
+        val label = if (isTelegram) "${title.take(16)} (TG)" else title
+        ble.sendMessageAlert(label, if (isSms) AlertType.SMS else AlertType.WHATSAPP)
     }
 
     private fun isNavigationNotification(n: Notification, ex: Bundle): Boolean {

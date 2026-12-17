@@ -27,6 +27,8 @@
     <a href="#features">Features</a>
     &nbsp;&middot;&nbsp;
     <a href="#building-and-releasing">Build &amp; Release</a>
+    &nbsp;&middot;&nbsp;
+    <a href="#contributing">Contributing</a>
   </p>
 </div>
 
@@ -44,13 +46,15 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 
 | Category | What it does |
 | :--- | :--- |
-| **Cluster BLE Bridge** | Connects directly to the NS200 OTC Engineering BLE service, sends keepalive heartbeats, and mirrors phone battery status to the instrument cluster. |
-| **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`. Flashes the LCD turn indicator automatically when you are within 100 metres of a turn. |
-| **WhatsApp & Cellular Calls** | Shows incoming cellular and WhatsApp voice callers (`NAME (WA)`) on the bike cluster and hooks into notification actions so you can answer or decline from the handlebar. |
-| **Live Media Controls** | Connects to Android's active `MediaSession` (Spotify, YouTube Music, local players) for play, pause, and track skips directly from the cockpit card. |
+| **Cluster BLE Bridge** | Auto-connects to the NS200 OTC Engineering BLE service on ignition ON, negotiates MTU, streams 5 s battery/telemetry heartbeats, and supports custom welcome banners. |
+| **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`, with `<100m` proximity blink opcode and 1-tap Stop Nav / Clear LCD. |
+| **WhatsApp & Cellular Calls** | Mirrors cellular (with Contacts lookup + missed calls on `0310`) and WhatsApp voice callers (`NAME (WA)`) to the bike cluster with handlebar Short-M Answer / Hold-M Decline. |
+| **Notification Filters & DND** | Independent toggles for WhatsApp, SMS, and Telegram cluster alerts plus **Quiet Ride Mode** to pause chat popups while navigating. |
+| **Auto Ride & Parking Pin** | Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find My NS200** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
+| **Live Media & Widgets** | Controls Android's active `MediaSession` (with media-key fallback) from the cockpit card, plus a **Quick Settings Tile** and **Home Screen Widget**. |
 | **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
-| **Service Records & Garage** | Log Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), or full services, or enter your last service odometer once. Gauges recalculate automatically whenever your odometer moves. |
-| **Digital Glovebox** | Stores your RC book, insurance, emission certificate (PUC), and license locally through Android's document picker, with password-encrypted **AES-256-GCM** `.pnav` backups. |
+| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28–32 R PSI`), and local maintenance reminders. |
+| **Digital Glovebox & `.pnav`** | Stores RC, insurance, emission certificate (PUC), and license locally with expiry reminders, plus password-encrypted **AES-256-GCM** `.pnav` backup export and restore. |
 | **Adaptive Theme** | Follows your phone's **Material You** wallpaper accent automatically, with a crisp warm light theme and a true `#000000` OLED dark mode for night rides. |
 
 ---
@@ -105,6 +109,18 @@ To sign releases with your own production keystore instead of the default debug 
 - `KEYSTORE_PASSWORD`
 - `KEY_ALIAS`
 - `KEY_PASSWORD`
+
+---
+
+## Contributing
+
+Contributions from the motorcycle community are warmly welcomed! Whether you are testing on another Bajaj instrument cluster, improving Google Maps / Waze notification parsing, or polishing the Compose UI:
+
+1. Fork the repository and create your feature branch (`git checkout -b feature/my-feature`).
+2. Verify that the debug APK builds cleanly (`./gradlew assembleDebug`).
+3. Commit your changes with clear conventional commit messages and open a Pull Request.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ---
 

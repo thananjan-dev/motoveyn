@@ -402,6 +402,11 @@ fun GarageScreen(
     val settings by vm.settings.collectAsState()
     val docs by vm.vaultDocs.collectAsState()
     val serviceRecords by vm.serviceRecords.collectAsState()
+    val tyre by vm.tyrePressure.collectAsState()
+    val rides by vm.rideTrips.collectAsState()
+    var showTyreEditor by remember { mutableStateOf(false) }
+    var frontInput by remember(tyre) { mutableStateOf(tyre.frontPsi.toInt().toString()) }
+    var rearInput by remember(tyre) { mutableStateOf(tyre.rearPsi.toInt().toString()) }
 
     val chainSet = settings.lastChainLubeOdoKm >= 0
     val oilSet = settings.lastEngineOilOdoKm >= 0
@@ -433,7 +438,7 @@ fun GarageScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("NS200 BS6 · 2025", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
                 AccentPill(
-                    text = "${"%,d".format(settings.odometerKm)} km · 25/28 PSI",
+                    text = "${"%,d".format(settings.odometerKm)} km · ${tyre.frontPsi.toInt()}/${tyre.rearPsi.toInt()} PSI",
                     useDark = true,
                     onClick = { onNavigate("service_log") }
                 )
@@ -535,6 +540,142 @@ fun GarageScreen(
                             .background(colors.inkPrimary)
                     )
                 }
+            }
+        }
+
+        // NS200 Cold Tyre Pressure Card (Recommended: 25 Front / 28–32 Rear PSI)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.bento
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("NS200 Tyre Pressure", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                        val daysAgo = if (tyre.lastCheckedMs > 0L) {
+                            ((System.currentTimeMillis() - tyre.lastCheckedMs) / 86_400_000L).toInt()
+                        } else -1
+                        Text(
+                            text = when {
+                                daysAgo < 0 -> "Rec: 25 F / 28–32 R PSI · Tap to log check"
+                                daysAgo == 0 -> "${tyre.frontPsi.toInt()} F / ${tyre.rearPsi.toInt()} R PSI · Checked today"
+                                else -> "${tyre.frontPsi.toInt()} F / ${tyre.rearPsi.toInt()} R PSI · Checked ${daysAgo}d ago"
+                            },
+                            fontSize = 11.sp,
+                            color = if (daysAgo >= 14) colors.accent else colors.inkSecondary
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { showTyreEditor = !showTyreEditor },
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.card,
+                        border = BorderStroke(1.dp, colors.strokeSubtle)
+                    ) {
+                        Text(
+                            text = if (showTyreEditor) "Close" else "Log PSI",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                if (showTyreEditor) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = frontInput,
+                            onValueChange = { frontInput = it.filter { c -> c.isDigit() }.take(2) },
+                            label = { Text("Front PSI", fontSize = 10.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.card,
+                                unfocusedContainerColor = colors.card,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedTextColor = colors.inkPrimary,
+                                unfocusedTextColor = colors.inkPrimary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = rearInput,
+                            onValueChange = { rearInput = it.filter { c -> c.isDigit() }.take(2) },
+                            label = { Text("Rear PSI", fontSize = 10.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.card,
+                                unfocusedContainerColor = colors.card,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedTextColor = colors.inkPrimary,
+                                unfocusedTextColor = colors.inkPrimary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
+                                vm.updateTyrePressure(
+                                    frontInput.toDoubleOrNull() ?: 25.0,
+                                    rearInput.toDoubleOrNull() ?: 30.0
+                                )
+                                showTyreEditor = false
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.accent
+                        ) {
+                            Text(
+                                text = "Save",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccent,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-Logged Rides Section
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Recent Rides", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+            Text(
+                text = if (settings.autoRideLoggingEnabled) "Auto-BLE GPS" else "Paused",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (settings.autoRideLoggingEnabled) colors.accent else colors.inkSecondary
+            )
+        }
+        if (rides.isEmpty()) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.bento) {
+                Text(
+                    text = "Trips record automatically whenever your NS200 connects and sync directly to your odometer.",
+                    fontSize = 12.sp,
+                    color = colors.inkSecondary,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            rides.take(3).forEach { ride ->
+                MinimalListCard(
+                    iconText = "${ride.distanceKm.toInt()}k",
+                    title = "${"%.1f".format(ride.distanceKm)} km · ${ride.durationMin} min",
+                    subtitle = "${ride.dateLabel} · Avg ${ride.avgSpeedKmh.toInt()} · Top ${ride.topSpeedKmh.toInt()} km/h",
+                    trailingText = "Logged"
+                )
             }
         }
 
@@ -1036,13 +1177,58 @@ fun DocumentVaultScreen(
             }
         } else {
             docs.forEach { doc ->
-                MinimalListCard(
-                    iconText = doc.shortCode,
-                    title = doc.title,
-                    subtitle = doc.subtitle,
-                    trailingText = "Open",
-                    onClick = { vm.openVaultDocument(doc) }
-                )
+                val expiryText = if (doc.expiryEpochMs > 0L) {
+                    val daysLeft = ((doc.expiryEpochMs - System.currentTimeMillis()) / 86_400_000L).toInt()
+                    when {
+                        daysLeft < 0 -> "Expired ${-daysLeft}d ago"
+                        daysLeft == 0 -> "Expires today"
+                        else -> "Expires in ${daysLeft}d"
+                    }
+                } else {
+                    "No expiry set"
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { vm.openVaultDocument(doc) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.card,
+                    border = BorderStroke(1.dp, colors.strokeSubtle)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(36.dp).clip(CircleShape).background(colors.bento),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(doc.shortCode, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(doc.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                            Text("${doc.subtitle} · $expiryText", fontSize = 11.sp, color = colors.inkSecondary)
+                        }
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
+                                val oneYear = System.currentTimeMillis() + 365L * 86_400_000L
+                                vm.setDocumentExpiry(doc.id, oneYear)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.bento
+                        ) {
+                            Text(
+                                text = if (doc.expiryEpochMs > 0L) "+1 Yr" else "Set 1Yr",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 

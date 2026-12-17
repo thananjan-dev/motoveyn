@@ -156,7 +156,32 @@ data class VaultDocument(
     val shortCode: String,
     val title: String,
     val subtitle: String,
-    val uriString: String? = null
+    val uriString: String? = null,
+    val expiryEpochMs: Long = 0L
+)
+
+data class ParkingPin(
+    val lat: Double,
+    val lon: Double,
+    val timestampMs: Long,
+    val label: String = ""
+)
+
+data class RideTrip(
+    val id: String,
+    val dateLabel: String,
+    val startMs: Long,
+    val endMs: Long,
+    val distanceKm: Double,
+    val durationMin: Int,
+    val avgSpeedKmh: Double,
+    val topSpeedKmh: Double
+)
+
+data class TyrePressureState(
+    val frontPsi: Double = 25.0,
+    val rearPsi: Double = 30.0,
+    val lastCheckedMs: Long = 0L
 )
 
 data class PacketLogEntry(
@@ -187,6 +212,14 @@ data class AppSettingsState(
     val cellularCallerIdEnabled: Boolean = true,
     val autoConnectOnIgnition: Boolean = true,
     val proximityBlinkUnder100m: Boolean = true,
+    val welcomeBannerEnabled: Boolean = true,
+    val welcomeBannerText: String = "MOTOVEYN",
+    val smsAlertsEnabled: Boolean = true,
+    val whatsappAlertsEnabled: Boolean = true,
+    val telegramAlertsEnabled: Boolean = false,
+    val quietRideMode: Boolean = false,
+    val autoRideLoggingEnabled: Boolean = true,
+    val autoParkingPinEnabled: Boolean = true,
     val chainLubeKmSince: Int = 0,
     val engineOilKmSince: Int = 0,
     val airFilterKmSince: Int = 0,

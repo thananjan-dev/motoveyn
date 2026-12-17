@@ -32,12 +32,20 @@ import com.motoveyn.app.model.MediaState
 import com.motoveyn.app.model.NavProvider
 import com.motoveyn.app.model.NavigationState
 import com.motoveyn.app.model.PacketLogEntry
+import com.motoveyn.app.model.ParkingPin
 import com.motoveyn.app.model.RecentDestination
 import com.motoveyn.app.model.RepairTask
+import com.motoveyn.app.model.RideTrip
 import com.motoveyn.app.model.ServiceRecord
 import com.motoveyn.app.model.ServiceType
+import com.motoveyn.app.model.TyrePressureState
 import com.motoveyn.app.model.VaultDocument
 import com.motoveyn.app.service.MotoveynNotificationListener
+import com.motoveyn.app.service.ReminderNotifier
+import com.motoveyn.app.tracking.LiveRideStatus
+import com.motoveyn.app.tracking.RideAndParkingManager
+import com.motoveyn.app.widget.MotoveynWidgetProvider
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +70,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     private val repo = MotoveynRepository(application)
     val bleManager: MotoveynBleManager = MotoveynBleManager.getInstance(application)
     private val mediaController = RealMediaController(application)
+    private val rideManager = RideAndParkingManager.getInstance(application)
 
     val bleLinkState: StateFlow<BleLinkState> = bleManager.linkState
     val connectedDeviceName: StateFlow<String> = bleManager.connectedDeviceName
@@ -74,6 +83,12 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     val liveNav: StateFlow<NavigationState> = MotoveynNotificationListener.liveNav
     val liveCall: StateFlow<ActiveCallState> = MotoveynNotificationListener.liveCall
     val media: StateFlow<MediaState> = mediaController.mediaState
+    val parkingPin: StateFlow<ParkingPin?> = rideManager.parkingPin
+    val rideTrips: StateFlow<List<RideTrip>> = rideManager.rideTrips
+    val liveRide: StateFlow<LiveRideStatus> = rideManager.liveRide
+
+    private val _tyrePressure = MutableStateFlow(repo.loadTyrePressure())
+    val tyrePressure: StateFlow<TyrePressureState> = _tyrePressure.asStateFlow()
 
     private val _hardware = MutableStateFlow(readHardwareReadiness())
     val hardware: StateFlow<HardwareReadiness> = _hardware.asStateFlow()
@@ -107,6 +122,30 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         bleManager.onHandlebarShortPressNoCall = { togglePlayPause() }
         bleManager.onHandlebarLongPressNoCall = { skipNextTrack() }
         bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
+
+        // Wire Auto Ride Logger + Auto Parking Pin to real BLE connect/disconnect events
+        bleManager.onBikeConnectedCallback = {
+            rideManager.onBikeConnected()
+            MotoveynWidgetProvider.requestRefresh(getApplication())
+        }
+        bleManager.onBikeDisconnectedCallback = {
+            rideManager.onBikeDisconnected()
+            MotoveynWidgetProvider.requestRefresh(getApplication())
+        }
+        rideManager.onTripCompleted = { trip ->
+            val addedKm = trip.distanceKm.roundToInt()
+            if (addedKm > 0) {
+                updateSettings { s ->
+                    recalculateMaintenance(s.copy(odometerKm = s.odometerKm + addedKm), _serviceRecords.value)
+                }
+            }
+            MotoveynWidgetProvider.requestRefresh(getApplication())
+            postBanner("Ride logged: ${"%.1f".format(trip.distanceKm)} km (${trip.durationMin} min)")
+        }
+
+        // Check local maintenance, tyre, and document expiry reminders on launch
+        ReminderNotifier.checkAndNotify(getApplication(), _settings.value, _vaultDocs.value, _tyrePressure.value)
+        MotoveynWidgetProvider.requestRefresh(getApplication())
 
         // Poll real Android MediaSession + Hardware state every 2 seconds while app is alive
         viewModelScope.launch {
@@ -174,6 +213,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         val next = transform(_settings.value)
         _settings.value = next
         repo.saveSettings(next)
+        MotoveynWidgetProvider.requestRefresh(getApplication())
     }
 
     fun setCurrency(currency: CurrencyOption) = updateSettings { it.copy(currency = currency) }
@@ -188,6 +228,53 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
     }
     fun toggleProximityBlink() = updateSettings { it.copy(proximityBlinkUnder100m = !it.proximityBlinkUnder100m) }
+    fun toggleWelcomeBanner() = updateSettings { it.copy(welcomeBannerEnabled = !it.welcomeBannerEnabled) }
+    fun setWelcomeBannerText(text: String) = updateSettings { it.copy(welcomeBannerText = text.take(24)) }
+    fun testWelcomeBanner() {
+        val text = _settings.value.welcomeBannerText.ifBlank { "MOTOVEYN" }
+        bleManager.sendWelcomeBanner(text)
+        postBanner("Sent '$text' banner to cluster LCD")
+    }
+    fun toggleSmsAlerts() = updateSettings { it.copy(smsAlertsEnabled = !it.smsAlertsEnabled) }
+    fun toggleWhatsappAlerts() = updateSettings { it.copy(whatsappAlertsEnabled = !it.whatsappAlertsEnabled) }
+    fun toggleTelegramAlerts() = updateSettings { it.copy(telegramAlertsEnabled = !it.telegramAlertsEnabled) }
+    fun toggleQuietRideMode() = updateSettings { it.copy(quietRideMode = !it.quietRideMode) }
+    fun toggleAutoRideLogging() = updateSettings { it.copy(autoRideLoggingEnabled = !it.autoRideLoggingEnabled) }
+    fun toggleAutoParkingPin() = updateSettings { it.copy(autoParkingPinEnabled = !it.autoParkingPinEnabled) }
+
+    // --- Auto Parking Pin & Tyre Pressure ---
+    fun pinBikeNow() {
+        val pin = rideManager.captureParkingPin("Pinned manually")
+        if (pin != null) {
+            MotoveynWidgetProvider.requestRefresh(getApplication())
+            postBanner("Parking spot saved!")
+        } else {
+            postBanner("Enable GPS/Location to save parking pin")
+        }
+    }
+
+    fun openWalkBackToBike() {
+        if (!rideManager.openWalkBackToBike()) {
+            postBanner("No parking pin saved yet")
+        }
+    }
+
+    fun clearParkingPin() {
+        rideManager.clearParkingPin()
+        MotoveynWidgetProvider.requestRefresh(getApplication())
+        postBanner("Parking pin cleared")
+    }
+
+    fun updateTyrePressure(frontPsi: Double, rearPsi: Double) {
+        val next = TyrePressureState(
+            frontPsi = frontPsi.coerceIn(15.0, 50.0),
+            rearPsi = rearPsi.coerceIn(15.0, 55.0),
+            lastCheckedMs = System.currentTimeMillis()
+        )
+        _tyrePressure.value = next
+        repo.saveTyrePressure(next)
+        postBanner("Tyre pressure logged (${next.frontPsi.toInt()}F / ${next.rearPsi.toInt()}R PSI)")
+    }
 
     fun updateOdometer(odoKm: Int) {
         if (odoKm >= 0) {
@@ -375,18 +462,27 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         repo.saveRepairTasks(updated)
     }
 
-    // --- Real Document Vault (SAF OpenDocument URI Persistence + Viewer) ---
-    fun addVaultDocument(title: String, subtitle: String, uri: Uri) {
+    // --- Real Document Vault (SAF OpenDocument URI Persistence + Viewer + Expiry) ---
+    fun addVaultDocument(title: String, subtitle: String, uri: Uri, expiryEpochMs: Long = 0L) {
         val ctx = getApplication<Application>()
         runCatching {
             ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val code = title.trim().take(2).uppercase().ifBlank { "DC" }
-        val doc = VaultDocument(UUID.randomUUID().toString(), code, title.trim(), subtitle, uri.toString())
+        val doc = VaultDocument(UUID.randomUUID().toString(), code, title.trim(), subtitle, uri.toString(), expiryEpochMs)
         val updated = _vaultDocs.value + doc
         _vaultDocs.value = updated
         repo.saveVaultDocs(updated)
+        ReminderNotifier.checkAndNotify(ctx, _settings.value, updated, _tyrePressure.value)
         postBanner("Stored '$title' in Document Vault")
+    }
+
+    fun setDocumentExpiry(docId: String, expiryEpochMs: Long) {
+        val updated = _vaultDocs.value.map { if (it.id == docId) it.copy(expiryEpochMs = expiryEpochMs) else it }
+        _vaultDocs.value = updated
+        repo.saveVaultDocs(updated)
+        ReminderNotifier.checkAndNotify(getApplication(), _settings.value, updated, _tyrePressure.value)
+        postBanner("Expiry reminder updated")
     }
 
     fun openVaultDocument(doc: VaultDocument) {
@@ -412,17 +508,83 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         repo.saveVaultDocs(updated)
     }
 
-    // --- Real AES-256-GCM .pnav Backup ---
+    // --- Real AES-256-GCM .pnav Backup Export (Downloads + Share Sheet) & Restore ---
     fun exportEncryptedBackup(password: String) {
         if (password.length < 4) {
             postBanner("Enter a passphrase (4+ chars) to encrypt")
             return
         }
+        val ctx = getApplication<Application>()
         val json = repo.exportAllAsJson()
-        val encrypted = VaultCrypto.encrypt(json.toByteArray(), password)
-        val outFile = File(getApplication<Application>().filesDir, "motoveyn_backup.pnav")
-        outFile.writeBytes(encrypted)
-        postBanner("Encrypted ${encrypted.size}B -> ${outFile.name}")
+        val encrypted = VaultCrypto.encrypt(json.toByteArray(Charsets.UTF_8), password)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fileName = "motoveyn_backup_$stamp.pnav"
+
+        // Save persistent copy to Downloads/Motoveyn/
+        var savedToDownloads = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Motoveyn")
+                }
+                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(encrypted) }
+                    savedToDownloads = true
+                }
+            }
+        }
+
+        // Write to cacheDir/logs/ and open Android Share sheet via FileProvider
+        runCatching {
+            val dir = File(ctx.cacheDir, "logs").apply { mkdirs() }
+            val shareFile = File(dir, fileName).apply { writeBytes(encrypted) }
+            val shareUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", shareFile)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                putExtra(Intent.EXTRA_SUBJECT, "Motoveyn Encrypted Backup ($stamp)")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(sendIntent, "Share Encrypted .pnav Backup").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+
+        postBanner(
+            if (savedToDownloads) "Encrypted (${encrypted.size}B) → Downloads/Motoveyn/$fileName"
+            else "Encrypted ${encrypted.size}B → Ready to share"
+        )
+    }
+
+    fun importEncryptedBackup(uri: Uri, password: String) {
+        if (password.length < 4) {
+            postBanner("Enter the backup passphrase (4+ chars) first")
+            return
+        }
+        val ctx = getApplication<Application>()
+        val ok = runCatching {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching false
+            val plain = VaultCrypto.decrypt(bytes, password).toString(Charsets.UTF_8)
+            repo.importAllFromJson(plain)
+        }.getOrDefault(false)
+
+        if (ok) {
+            _settings.value = repo.loadSettings()
+            _fuelEntries.value = repo.loadFuelEntries()
+            _serviceRecords.value = repo.loadServiceRecords()
+            _repairTasks.value = repo.loadRepairTasks()
+            _vaultDocs.value = repo.loadVaultDocs()
+            _recentDestinations.value = repo.loadRecentDestinations()
+            _tyrePressure.value = repo.loadTyrePressure()
+            rideManager.reloadFromRepo()
+            MotoveynWidgetProvider.requestRefresh(ctx)
+            postBanner("Backup decrypted & restored!")
+        } else {
+            postBanner("Restore failed — wrong passphrase or invalid .pnav file")
+        }
     }
 
     // --- Real Media Controls ---

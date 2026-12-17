@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **Motoveyn** are documented in this file.
+
+## [1.1.0] - 2026-12-17
+
+### Added
+- **Auto Parking Pin ("Find My NS200"):** Automatically saves GPS coordinates when the NS200 BLE disconnects (ignition OFF), with **Walk Back** (Google Maps walking directions), manual **Pin Now**, **Clear**, and automatic clear upon reconnecting.
+- **Auto Ride Logger (BLE + GPS):** Automatically records trips when the NS200 connects, logs distance/duration/average & top speed to **Garage → Recent Rides**, and syncs ride distance directly into the odometer and maintenance gauges.
+- **Full Cellular Caller ID & Missed Call Sync (`0210` + `0310`):** Intercepts `PHONE_STATE` broadcasts, resolves Contact names, mirrors calls to the NS200 LCD with handlebar Short-M Answer / Hold-M Decline, and pushes missed calls to `0310676e`.
+- **Custom Cluster Welcome Banner (`0410`):** Configurable greeting flashed on connect (44-byte V2 + 40-byte legacy OTC alert frames) with a 1-tap **Test** button in Settings.
+- **Notification App Filters & Quiet Ride Mode:** Independent toggles for WhatsApp, SMS, and Telegram alerts plus **Quiet Ride (DND)** to pause chat popups while navigating.
+- **NS200 Tyre Pressure Tracker:** Recommended cold PSI (`25 F / 28–32 R`), live Garage header PSI pill, days-since-check indicator, and inline PSI logger.
+- **Document Expiry & Maintenance Alerts:** Local rate-limited notifications for Chain Lube, Engine Oil, Air Filter, Tyre Pressure (14d), and Vault documents expiring within 15 days.
+- **Encrypted `.pnav` Backup Export & Restore:** Saves AES-256-GCM encrypted backups to `Downloads/Motoveyn/`, opens the Android Share sheet, and supports full file-picker restore.
+- **Quick Settings Tile & Home Screen Widget:** 1-tap **NS200 BLE** Quick Settings shade tile and a **Motoveyn NS200** home screen widget showing Fuel Range, Next Service, and Parking Pin.
+- **Documentation:** Added `CONTRIBUTING.md`, `CHANGELOG.md`, and dark-mode adaptive GitHub README logo.
+
+## [1.0.1] - 2026-12-17
+
+### Fixed
+- Aligned 48-byte Turn-by-Turn (`0110676e`), 89-byte V2 + 55-byte legacy General Telemetry (`0210676e`), and 44-byte Alert (`0410676e`) frames with verified Bajaj NS200 OTC BLE protocol layouts.
+- Added MTU 256 negotiation, serialized GATT write queue with `rc=201` retry backoff, 5-second phone battery/telemetry heartbeat, and 800 ms TBT streaming.
+- Added background Auto-Reconnect on Ignition loop and Bluetooth `STATE_ON` wake.
+- Added 700 ms handlebar M-button (`0a10676e`) polling with rising-edge detection for WhatsApp call Answer/Decline.
+- Upgraded Google Maps / Waze notification parser (subtext, Ongoing Activity / NowBar extras, ETA, total distance, roundabout exits, auto-stop on dismiss).
+- Added real PII-redacted Debug Log export to `Downloads/Motoveyn/` + Android Share sheet.
+- Added **Stop Nav / Clear LCD** controls in Diagnostics and Navigation Hub, live BLE connection confirmation cards/banners, `AudioManager` media-key fallback, and real local-time Home greeting.
+- Restricted currency options to **LKR (`Rs.`)** and **INR (`₹`)**.
+
+## [1.0.0] - 2026-12-16
+
+### Added
+- Initial open-source Jetpack Compose release of **Motoveyn** for the Bajaj Pulsar NS200 BS6 segmented LCD cluster.
+- Home Cockpit, Fuel & Efficiency tracker, Garage & Maintenance gauges, Service Log, Document Vault, Repair Checklist, BLE Scanner, Diagnostics Simulator, Material You dynamic theme, OLED Dark Mode, and automated GitHub APK release workflow.

@@ -1,5 +1,8 @@
 package com.motoveyn.app.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -189,6 +194,103 @@ fun SettingsScreen(
             onCheckedChange = { vm.toggleProximityBlink() }
         )
 
+        // Custom Cluster Welcome Banner on Connect (0410676e)
+        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.bento) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cluster Welcome Banner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                        Text("Flashes custom ASCII text for 5s on BLE connect", fontSize = 11.sp, color = colors.inkSecondary)
+                    }
+                    Switch(
+                        checked = settings.welcomeBannerEnabled,
+                        onCheckedChange = { vm.toggleWelcomeBanner() },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = colors.accent,
+                            checkedThumbColor = colors.onAccent,
+                            uncheckedThumbColor = if (colors.isDark) Color(0xFFB0B0B8) else Color.White,
+                            uncheckedTrackColor = colors.strokeSubtle
+                        )
+                    )
+                }
+                if (settings.welcomeBannerEnabled) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = settings.welcomeBannerText,
+                            onValueChange = { vm.setWelcomeBannerText(it) },
+                            placeholder = { Text("MOTOVEYN", fontSize = 12.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.card,
+                                unfocusedContainerColor = colors.card,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedTextColor = colors.inkPrimary,
+                                unfocusedTextColor = colors.inkPrimary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { vm.testWelcomeBanner() },
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.accent
+                        ) {
+                            Text(
+                                text = "Test",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onAccent,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Text("Notifications & Auto-Tracking", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+        MotoveynToggleRow(
+            title = "Quiet Ride Mode (DND)",
+            subtitle = "Pause chat alerts while Turn-by-Turn nav is active",
+            checked = settings.quietRideMode,
+            onCheckedChange = { vm.toggleQuietRideMode() }
+        )
+        MotoveynToggleRow(
+            title = "WhatsApp Message Alerts",
+            subtitle = "Show sender name on LCD for 5 seconds",
+            checked = settings.whatsappAlertsEnabled,
+            onCheckedChange = { vm.toggleWhatsappAlerts() }
+        )
+        MotoveynToggleRow(
+            title = "SMS Alerts",
+            subtitle = "Forward incoming SMS sender to cluster LCD",
+            checked = settings.smsAlertsEnabled,
+            onCheckedChange = { vm.toggleSmsAlerts() }
+        )
+        MotoveynToggleRow(
+            title = "Telegram Alerts",
+            subtitle = "Show Telegram message sender on LCD",
+            checked = settings.telegramAlertsEnabled,
+            onCheckedChange = { vm.toggleTelegramAlerts() }
+        )
+        MotoveynToggleRow(
+            title = "Auto Ride Logger (GPS)",
+            subtitle = "Logs trips on connect and syncs to odometer",
+            checked = settings.autoRideLoggingEnabled,
+            onCheckedChange = { vm.toggleAutoRideLogging() }
+        )
+        MotoveynToggleRow(
+            title = "Auto Parking Pin",
+            subtitle = "Saves GPS location when NS200 ignition turns OFF",
+            checked = settings.autoParkingPinEnabled,
+            onCheckedChange = { vm.toggleAutoParkingPin() }
+        )
+
         Text("Tools & Setup", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
         MinimalListCard(title = "Bike Onboarding & Cluster Setup", subtitle = "${settings.bikeModel} · ${settings.clusterMode.label}", trailingText = "Open", onClick = { onNavigate("onboarding") })
         MinimalListCard(title = "Backup & QR Device Migration", subtitle = "AES-256-GCM .pnav · Zero Cloud", trailingText = "Open", onClick = { onNavigate("backup") })
@@ -307,6 +409,11 @@ fun BackupPrivacyScreen(
 ) {
     val colors = LocalMotoveynColors.current
     var password by remember { mutableStateOf("") }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            vm.importEncryptedBackup(uri, password)
+        }
+    }
 
     WarmScreenShell(
         greetTop = "Backup &",
@@ -359,12 +466,18 @@ fun BackupPrivacyScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { vm.postBanner("Select .pnav file to decrypt & restore") },
+                            .clickable {
+                                if (password.length < 4) {
+                                    vm.postBanner("Enter backup passphrase (4+ chars) first")
+                                } else {
+                                    restorePicker.launch(arrayOf("*/*"))
+                                }
+                            },
                         shape = RoundedCornerShape(12.dp),
                         color = colors.card
                     ) {
                         Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                            Text("Restore File", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                            Text("Restore .pnav", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                         }
                     }
                 }

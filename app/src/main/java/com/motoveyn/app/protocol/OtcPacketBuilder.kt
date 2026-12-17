@@ -28,9 +28,11 @@ object OtcPacketBuilder {
     const val GENERAL_PACKET_SIZE = 89
     const val GENERAL_LEGACY_SIZE = 55
     const val ALERT_PACKET_SIZE = 44
+    const val MISSED_CALL_PACKET_SIZE = 63
 
     private const val MAX_STREET_LEN = 31
     private const val MAX_NAME_LEN = 32
+    private const val MAX_PHONE_LEN = 18
 
     private val heartbeatCounter = AtomicInteger(0)
 
@@ -295,6 +297,49 @@ object OtcPacketBuilder {
         buf[35] = ((epochSec shr 16) and 0xFF).toByte()
         buf[36] = ((epochSec shr 8) and 0xFF).toByte()
         buf[37] = (epochSec and 0xFF).toByte()
+        return buf
+    }
+
+    /**
+     * 40-byte Legacy Alert frame for older Bajaj NS200 segmented LCD firmware.
+     */
+    fun buildAlertLegacyPacket(sender: String, alertType: AlertType): ByteArray {
+        val buf = ByteArray(40)
+        buf[0] = alertType.value
+        val clean = sanitizeAscii(sender, MAX_NAME_LEN)
+        val bytes = clean.toByteArray(StandardCharsets.UTF_8)
+        val len = bytes.size.coerceAtMost(MAX_NAME_LEN)
+        buf[1] = len.toByte()
+        if (len > 0) {
+            System.arraycopy(bytes, 0, buf, 2, len)
+        }
+        return buf
+    }
+
+    /**
+     * 63-byte Missed Call frame (Characteristic 0310676e-...).
+     */
+    fun buildMissedCallPacket(callerName: String, callerNumber: String): ByteArray {
+        val buf = ByteArray(MISSED_CALL_PACKET_SIZE)
+        buf[0] = 0x01
+
+        val cleanName = sanitizeAscii(callerName.ifBlank { callerNumber }, MAX_NAME_LEN)
+        val nameBytes = cleanName.toByteArray(StandardCharsets.UTF_8)
+        val nameLen = nameBytes.size.coerceAtMost(MAX_NAME_LEN)
+        buf[1] = nameLen.toByte()
+        if (nameLen > 0) System.arraycopy(nameBytes, 0, buf, 2, nameLen)
+
+        val cleanPhone = callerNumber.filter { it.isDigit() || it == '+' }.take(MAX_PHONE_LEN)
+        val phoneBytes = cleanPhone.toByteArray(StandardCharsets.US_ASCII)
+        val phoneLen = phoneBytes.size.coerceAtMost(MAX_PHONE_LEN)
+        buf[34] = phoneLen.toByte()
+        if (phoneLen > 0) System.arraycopy(phoneBytes, 0, buf, 35, phoneLen)
+
+        val epochSec = System.currentTimeMillis() / 1000L
+        buf[53] = ((epochSec shr 24) and 0xFF).toByte()
+        buf[54] = ((epochSec shr 16) and 0xFF).toByte()
+        buf[55] = ((epochSec shr 8) and 0xFF).toByte()
+        buf[56] = (epochSec and 0xFF).toByte()
         return buf
     }
 

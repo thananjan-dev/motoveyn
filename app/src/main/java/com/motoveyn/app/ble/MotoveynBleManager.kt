@@ -76,6 +76,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
         val OTC_SERVICE_UUID: UUID = UUID.fromString("0010676e-6972-6565-6e69-676e4543544f")
         val TBT_NAV_CHAR_UUID: UUID = UUID.fromString("0110676e-6972-6565-6e69-676e4543544f")
         val GENERAL_CHAR_UUID: UUID = UUID.fromString("0210676e-6972-6565-6e69-676e4543544f")
+        val MISSED_CALL_CHAR_UUID: UUID = UUID.fromString("0310676e-6972-6565-6e69-676e4543544f")
         val ALERTS_CHAR_UUID: UUID = UUID.fromString("0410676e-6972-6565-6e69-676e4543544f")
         val BUTTON_CONTROL_CHAR_UUID: UUID = UUID.fromString("0a10676e-6972-6565-6e69-676e4543544f")
 
@@ -110,6 +111,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
     private var activeGatt: BluetoothGatt? = null
     private var tbtChar: BluetoothGattCharacteristic? = null
     private var generalChar: BluetoothGattCharacteristic? = null
+    private var missedCallChar: BluetoothGattCharacteristic? = null
     private var alertsChar: BluetoothGattCharacteristic? = null
     private var buttonChar: BluetoothGattCharacteristic? = null
 
@@ -136,12 +138,15 @@ class MotoveynBleManager private constructor(private val context: Context) {
     private var callAcceptCount = 0
     private var callRejectCount = 0
 
-    // Optional callbacks for handlebar media control when no call is active
+    // Optional callbacks for handlebar media control and ride/parking lifecycle hooks
     var onHandlebarShortPressNoCall: (() -> Unit)? = null
     var onHandlebarLongPressNoCall: (() -> Unit)? = null
+    var onBikeConnectedCallback: (() -> Unit)? = null
+    var onBikeDisconnectedCallback: (() -> Unit)? = null
 
     private var currentCallState: CallState = CallState.NO_CALL
     private var currentCallerFormatted: String? = null
+    private var missedCallCount: Int = 0
     private var activeTbt: ActiveTbtState? = null
     private var isTbtStreaming = false
 
@@ -596,6 +601,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
         mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
         tbtChar = null
         generalChar = null
+        missedCallChar = null
         alertsChar = null
         buttonChar = null
         activeGatt?.let { g ->
@@ -698,12 +704,41 @@ class MotoveynBleManager private constructor(private val context: Context) {
         logPacket("TX", "0x0210", "CALL $masked$tag [${state.name}]", state == CallState.INCOMING_CALL)
     }
 
+    fun sendMissedCall(callerName: String, callerNumber: String) {
+        missedCallCount = (missedCallCount + 1).coerceAtMost(99)
+        val packet = OtcPacketBuilder.buildMissedCallPacket(callerName, callerNumber)
+        val ch = missedCallChar
+        if (isLinkReady && ch != null) {
+            enqueueWrite(ch, packet, priority = true)
+            dispatchGeneralPacket(isCallUpdate = false)
+            logPacket("TX", "0x0310", "MISSED CALL ${OtcPacketBuilder.redactName(callerName.ifBlank { callerNumber })} (#$missedCallCount)", true)
+        } else {
+            logPacket("TX", "0x0310", "QUEUED(NO BLE) MISSED CALL (#$missedCallCount)", false)
+        }
+    }
+
+    fun sendWelcomeBanner(text: String) {
+        val clean = text.trim().take(24)
+        if (clean.isBlank()) return
+        val v2 = OtcPacketBuilder.buildAlertPacket(clean, AlertType.SMS)
+        val legacy = OtcPacketBuilder.buildAlertLegacyPacket(clean, AlertType.SMS)
+        val ch = alertsChar
+        if (isLinkReady && ch != null) {
+            alertHoldUntilMs = System.currentTimeMillis() + ALERT_HOLD_MS
+            enqueueWrite(ch, v2, priority = true)
+            enqueueWrite(ch, legacy, priority = true)
+            logPacket("TX", "0x0410", "WELCOME BANNER '$clean' (44B+40B)", false)
+        }
+    }
+
     fun sendMessageAlert(sender: String, type: AlertType) {
         val packet = OtcPacketBuilder.buildAlertPacket(sender, type)
+        val legacy = OtcPacketBuilder.buildAlertLegacyPacket(sender, type)
         val ch = alertsChar
         if (isLinkReady && ch != null) {
             alertHoldUntilMs = System.currentTimeMillis() + ALERT_HOLD_MS
             enqueueWrite(ch, packet, priority = true)
+            enqueueWrite(ch, legacy, priority = true)
             logPacket("TX", "0x0410", "${type.name} MSG ${OtcPacketBuilder.redactName(sender)}", false)
         } else {
             logPacket("TX", "0x0410", "QUEUED(NO BLE) ${type.name} MSG", false)
@@ -723,7 +758,8 @@ class MotoveynBleManager private constructor(private val context: Context) {
             callState = currentCallState,
             callerDisplayName = currentCallerFormatted,
             callAcceptAck = callAcceptCount,
-            callRejectAck = callRejectCount
+            callRejectAck = callRejectCount,
+            missedCallCount = missedCallCount
         )
         enqueueWrite(ch, v2Packet, priority = isCallUpdate)
 
@@ -735,7 +771,8 @@ class MotoveynBleManager private constructor(private val context: Context) {
                 callState = currentCallState,
                 callerDisplayName = currentCallerFormatted,
                 callAcceptAck = callAcceptCount,
-                callRejectAck = callRejectCount
+                callRejectAck = callRejectCount,
+                missedCallCount = missedCallCount
             )
             enqueueWrite(ch, legacyPacket, priority = true)
         }
@@ -916,11 +953,24 @@ class MotoveynBleManager private constructor(private val context: Context) {
         mainHandler.removeCallbacks(heartbeatRunnable)
         mainHandler.postDelayed(heartbeatRunnable, GEN_HEARTBEAT_PERIOD_MS)
 
+        // Optional custom welcome banner on connect (0410676e)
+        val settings = com.motoveyn.app.data.MotoveynRepository(context).loadSettings()
+        if (settings.welcomeBannerEnabled && settings.welcomeBannerText.isNotBlank()) {
+            mainHandler.postDelayed({
+                if (isLinkReady && activeTbt == null && currentCallState == CallState.NO_CALL) {
+                    sendWelcomeBanner(settings.welcomeBannerText)
+                }
+            }, 1200L)
+        }
+
         // Start 700ms handlebar M-button polling on 0a10676e
         if (buttonChar != null) {
             mainHandler.removeCallbacks(ctlPollRunnable)
             mainHandler.postDelayed(ctlPollRunnable, CTL_POLL_MS)
         }
+
+        // Notify Ride Logger / Parking Manager
+        onBikeConnectedCallback?.invoke()
 
         // If navigation was already running before bike connected, start streaming immediately
         if (activeTbt != null && !isTbtStreaming) {
@@ -962,6 +1012,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
                 }, 350L)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 val wasConnecting = _linkState.value == BleLinkState.CONNECTING
+                val wasConnected = _linkState.value == BleLinkState.CONNECTED
                 val name = _connectedDeviceName.value.ifBlank { "Bike" }
                 closeGattInternal()
                 _linkState.value = BleLinkState.DISCONNECTED
@@ -972,6 +1023,9 @@ class MotoveynBleManager private constructor(private val context: Context) {
                     if (wasConnecting) "Connection failed to $name (GATT $status)"
                     else "Disconnected from $name"
                 )
+                if (wasConnected) {
+                    onBikeDisconnectedCallback?.invoke()
+                }
                 if (!userRequestedDisconnect && autoConnectEnabled && !savedBikeAddress.isNullOrBlank()) {
                     autoConnectLoopActive = true
                     scheduleNextAutoConnect(RECONNECT_BACKOFF_MS)
@@ -1006,6 +1060,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
             if (service != null) {
                 tbtChar = service.getCharacteristic(TBT_NAV_CHAR_UUID)
                 generalChar = service.getCharacteristic(GENERAL_CHAR_UUID)
+                missedCallChar = service.getCharacteristic(MISSED_CALL_CHAR_UUID)
                 alertsChar = service.getCharacteristic(ALERTS_CHAR_UUID)
                 buttonChar = service.getCharacteristic(BUTTON_CONTROL_CHAR_UUID)
 

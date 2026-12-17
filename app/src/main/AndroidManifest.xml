@@ -71,6 +71,40 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Android Quick Settings Tile (1-tap NS200 BLE control) -->
+        <service
+            android:name=".service.MotoveynQuickTileService"
+            android:exported="true"
+            android:icon="@android:drawable/stat_sys_data_bluetooth"
+            android:label="NS200 BLE"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Cellular Call & Missed Call Receiver -->
+        <receiver
+            android:name=".service.CellularCallReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Home Screen Cockpit Widget -->
+        <receiver
+            android:name=".widget.MotoveynWidgetProvider"
+            android:exported="true"
+            android:label="Motoveyn NS200">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/motoveyn_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

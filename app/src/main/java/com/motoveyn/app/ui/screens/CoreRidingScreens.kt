@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -57,7 +58,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.ui.components.AccentPill
 import com.motoveyn.app.ui.components.BentoMetricTile
@@ -83,6 +87,8 @@ fun HomeScreen(
     val nav by vm.liveNav.collectAsState()
     val media by vm.media.collectAsState()
     val fuelEntries by vm.fuelEntries.collectAsState()
+    val parkingPin by vm.parkingPin.collectAsState()
+    val liveRide by vm.liveRide.collectAsState()
 
     val validMpgs = fuelEntries.filter { it.mileageKmPerL > 0 }
     val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
@@ -165,6 +171,14 @@ fun HomeScreen(
                     useDark = linkState == BleLinkState.DISCONNECTED,
                     onClick = { onNavigate("scanner") }
                 )
+                if (liveRide.isRecording) {
+                    Text(
+                        text = "Recording ride · ${"%.1f".format(liveRide.distanceKm)} km · ${liveRide.currentSpeedKmh.toInt()} km/h",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent
+                    )
+                }
             }
             Box(
                 modifier = Modifier
@@ -243,6 +257,86 @@ fun HomeScreen(
             trailingIcon = Icons.Rounded.MoreVert,
             onClick = { onNavigate("call") }
         )
+
+        // Auto Parking Pin ("Find My NS200") Card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.bento
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.card),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = if (parkingPin != null) colors.accent else colors.inkPrimary, modifier = Modifier.size(18.dp))
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Find My NS200", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                    val pin = parkingPin
+                    Text(
+                        text = if (pin != null) {
+                            val t = SimpleDateFormat("dd MMM · HH:mm", Locale.US).format(Date(pin.timestampMs))
+                            "Parked $t · ${pin.label.ifBlank { "GPS saved" }}"
+                        } else {
+                            "Auto-pins GPS on ignition OFF"
+                        },
+                        fontSize = 11.sp,
+                        color = colors.inkSecondary
+                    )
+                }
+                if (parkingPin != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.openWalkBackToBike() },
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.accent
+                        ) {
+                            Text(
+                                text = "Walk Back",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onAccent,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.clearParkingPin() },
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.card,
+                            border = BorderStroke(1.dp, colors.strokeSubtle)
+                        ) {
+                            Text(
+                                text = "Clear",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.pinBikeNow() },
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.card,
+                        border = BorderStroke(1.dp, colors.strokeSubtle)
+                    ) {
+                        Text(
+                            text = "Pin Now",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
 
         // REAL Media Control Card (Reads actual MediaSessionManager; shows idle state when nothing is playing!)
         Surface(
