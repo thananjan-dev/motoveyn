@@ -23,8 +23,6 @@
     <a href="#features">Features</a>
     &nbsp;&middot;&nbsp;
     <a href="#building-and-releasing">Build &amp; Release</a>
-    &nbsp;&middot;&nbsp;
-    <a href="https://www.figma.com/design/iN2z90owtfT3OLNGHr2O5u?node-id=7-2">Figma UI</a>
   </p>
 </div>
 
