@@ -245,6 +245,13 @@ class MotoveynBleManager private constructor(private val context: Context) {
         }
     }
 
+    private val clearWelcomeBannerRunnable = Runnable {
+        if (currentCallState == CallState.NO_CALL && isLinkReady) {
+            dispatchGeneralPacket(isCallUpdate = true)
+            logPacket("TX", "0x0210", "WELCOME BANNER CLEARED", false)
+        }
+    }
+
     private val ctlReadTimeoutWatchdog = Runnable {
         if (ctlReadPending) {
             ctlReadPending = false
@@ -599,6 +606,7 @@ class MotoveynBleManager private constructor(private val context: Context) {
         mainHandler.removeCallbacks(tbtStreamRunnable)
         mainHandler.removeCallbacks(writeTimeoutWatchdog)
         mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
+        mainHandler.removeCallbacks(clearWelcomeBannerRunnable)
         tbtChar = null
         generalChar = null
         missedCallChar = null
@@ -717,18 +725,44 @@ class MotoveynBleManager private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * Scrolls custom ASCII text on the NS200 segmented LCD via 0210676e (ACTIVE_CALL slot)
+     * for 4.5 seconds, then automatically clears back to NO_CALL. Never interrupts a real call.
+     */
     fun sendWelcomeBanner(text: String) {
         val clean = text.trim().take(24)
-        if (clean.isBlank()) return
-        val v2 = OtcPacketBuilder.buildAlertPacket(clean, AlertType.SMS)
-        val legacy = OtcPacketBuilder.buildAlertLegacyPacket(clean, AlertType.SMS)
-        val ch = alertsChar
-        if (isLinkReady && ch != null) {
-            alertHoldUntilMs = System.currentTimeMillis() + ALERT_HOLD_MS
-            enqueueWrite(ch, v2, priority = true)
-            enqueueWrite(ch, legacy, priority = true)
-            logPacket("TX", "0x0410", "WELCOME BANNER '$clean' (44B+40B)", false)
-        }
+        if (clean.isBlank() || !isLinkReady) return
+        if (currentCallState != CallState.NO_CALL) return
+        val ch = generalChar ?: return
+
+        val batteryPct = readPhoneBatteryPct()
+        val vol = readMediaVolumeLevel()
+        val v2 = OtcPacketBuilder.buildGeneralPacketV2(
+            phoneBatteryPct = batteryPct,
+            volumeLevel = vol,
+            signalBars = 4,
+            callState = CallState.ACTIVE_CALL,
+            callerDisplayName = clean,
+            callAcceptAck = callAcceptCount,
+            callRejectAck = callRejectCount,
+            missedCallCount = missedCallCount
+        )
+        val legacy = OtcPacketBuilder.buildGeneralPacketLegacy(
+            phoneBatteryPct = batteryPct,
+            volumeLevel = vol,
+            signalBars = 4,
+            callState = CallState.ACTIVE_CALL,
+            callerDisplayName = clean,
+            callAcceptAck = callAcceptCount,
+            callRejectAck = callRejectCount,
+            missedCallCount = missedCallCount
+        )
+        enqueueWrite(ch, v2, priority = true)
+        enqueueWrite(ch, legacy, priority = true)
+        logPacket("TX", "0x0210", "WELCOME BANNER '$clean' (4.5s LCD)", false)
+
+        mainHandler.removeCallbacks(clearWelcomeBannerRunnable)
+        mainHandler.postDelayed(clearWelcomeBannerRunnable, 4500L)
     }
 
     fun sendMessageAlert(sender: String, type: AlertType) {
