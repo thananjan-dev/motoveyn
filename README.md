@@ -20,8 +20,6 @@
   <p>
     <a href="https://github.com/thananjan-dev/motoveyn/releases/latest">Download APK</a>
     &nbsp;&middot;&nbsp;
-    <a href="#screenshots">Screenshots</a>
-    &nbsp;&middot;&nbsp;
     <a href="#features">Features</a>
     &nbsp;&middot;&nbsp;
     <a href="#building-and-releasing">Build &amp; Release</a>
@@ -40,43 +38,6 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 
 ---
 
-## Screenshots
-
-<div align="center">
-  <table>
-    <tr>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/home-dark.png" alt="Home Cockpit" width="230" /><br />
-        <sub><strong>Cockpit</strong></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/fuel-dark.png" alt="Fuel & Efficiency" width="230" /><br />
-        <sub><strong>Fuel &amp; Efficiency</strong></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/garage-dark.png" alt="Garage & Maintenance" width="230" /><br />
-        <sub><strong>Garage &amp; Maintenance</strong></sub>
-      </td>
-    </tr>
-    <tr>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/service-log-dark.png" alt="Service Records" width="230" /><br />
-        <sub><strong>Service Records</strong></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/vault-dark.png" alt="Digital Glovebox" width="230" /><br />
-        <sub><strong>Digital Glovebox</strong></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="assets/screenshots/settings-dark.png" alt="Settings & Currency" width="230" /><br />
-        <sub><strong>Settings &amp; Currency</strong></sub>
-      </td>
-    </tr>
-  </table>
-</div>
-
----
-
 ## Features
 
 | Category | What it does |
@@ -85,7 +46,7 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 | **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`. Flashes the LCD turn indicator automatically when you are within 100 metres of a turn. |
 | **WhatsApp & Cellular Calls** | Shows incoming cellular and WhatsApp voice callers (`NAME (WA)`) on the bike cluster and hooks into notification actions so you can answer or decline from the handlebar. |
 | **Live Media Controls** | Connects to Android's active `MediaSession` (Spotify, YouTube Music, local players) for play, pause, and track skips directly from the cockpit card. |
-| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **USD (`$`)**, **LKR (`Rs.`)**, and **INR (`₹`)**. |
+| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
 | **Service Records & Garage** | Log Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), or full services, or enter your last service odometer once. Gauges recalculate automatically whenever your odometer moves. |
 | **Digital Glovebox** | Stores your RC book, insurance, emission certificate (PUC), and license locally through Android's document picker, with password-encrypted **AES-256-GCM** `.pnav` backups. |
 | **Adaptive Theme** | Follows your phone's **Material You** wallpaper accent automatically, with a crisp warm light theme and a true `#000000` OLED dark mode for night rides. |

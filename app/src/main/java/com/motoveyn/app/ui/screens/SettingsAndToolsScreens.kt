@@ -75,7 +75,7 @@ fun SettingsScreen(
         topIcon2Desc = "Done",
         onTopIcon2 = onBack
     ) {
-        // Currency Switcher Card (USD / LKR / INR)
+        // Currency Switcher Card (LKR / INR)
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),

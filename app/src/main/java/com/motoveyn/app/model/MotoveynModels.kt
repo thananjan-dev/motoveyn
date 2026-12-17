@@ -28,13 +28,11 @@ enum class CurrencyOption(
     val ambulanceNumber: String,
     val rsaNumber: String
 ) {
-    USD("USD", "$", "US Dollar", 1.15, "911", "911", "1033"),
     LKR("LKR", "Rs.", "Sri Lankan", 368.0, "119", "1990", "1033"),
     INR("INR", "₹", "Indian Rupee", 104.5, "112", "108", "1033");
 
     fun formatAmount(amount: Double): String {
         return when (this) {
-            USD -> "$${"%.2f".format(amount)}"
             LKR -> "Rs. ${"%,.0f".format(amount)}"
             INR -> "₹${"%,.0f".format(amount)}"
         }
@@ -42,7 +40,6 @@ enum class CurrencyOption(
 
     fun formatPerKm(value: Double): String {
         return when (this) {
-            USD -> "$${"%.2f".format(value)}"
             LKR -> "Rs.${"%.1f".format(value)}"
             INR -> "₹${"%.2f".format(value)}"
         }
