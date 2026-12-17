@@ -2,6 +2,20 @@
 
 All notable changes to **Motoveyn** are documented in this file.
 
+## [1.1.1] - 2026-12-17
+
+### Added
+- **Pull Request Build Check CI (`.github/workflows/pr-check.yml`):** Automatically runs `./gradlew assembleDebug` on every contributor Pull Request targeting `main` before merge.
+
+### Changed & Improved
+- **Cluster Welcome Banner (`0210676e`):** Switched from the icon-only `0410676e` alert slot to a 4.5-second `ACTIVE_CALL → NO_CALL` scroll pulse on `0210676e` (guarded so it never interrupts real calls) so custom text scrolls natively on the NS200 segmented LCD.
+- **Impeccable UI Distill, Clarify & Polish Pass:**
+  - Removed the non-scannable decorative ASCII QR placeholder from **Backup & Privacy** and replaced it with a clear **100% Offline & Private** info card.
+  - Unified **Material You Dynamic Color** into a standard `MotoveynToggleRow` matching **OLED Dark Mode**, and removed redundant helper copy.
+  - Replaced ALL-CAPS permission chips and technical jargon with clear rider-facing labels (`Turn on Bluetooth`, `Turn on Location`, `Allow Notifications`, `Scan for Bike`, `Start Navigation`, `Encrypted Backup & Restore`).
+  - Replaced hardcoded `"1 due soon"` in **Repair Checklist** with live dynamic counts.
+  - Unified secondary pill borders (`Set up`, `Log PSI`, `Pin Now`, `Clear`, `Restore .pnav`) and input label/placeholder contrast across Light Mode and OLED Dark Mode.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
