@@ -1,13 +1,19 @@
 package com.motoveyn.app.viewmodel
 
 import android.app.Application
+import android.content.ContentValues
 import android.content.Intent
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.motoveyn.app.BuildConfig
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
@@ -39,6 +45,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 data class HardwareReadiness(
@@ -56,6 +65,10 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
 
     val bleLinkState: StateFlow<BleLinkState> = bleManager.linkState
     val connectedDeviceName: StateFlow<String> = bleManager.connectedDeviceName
+    val connectedDeviceAddress: StateFlow<String> = bleManager.connectedDeviceAddress
+    val negotiatedMtu: StateFlow<Int> = bleManager.negotiatedMtu
+    val otcReady: StateFlow<Boolean> = bleManager.otcReady
+    val isTbtActive: StateFlow<Boolean> = bleManager.isTbtActive
     val discoveredBikes: StateFlow<List<DiscoveredBike>> = bleManager.discoveredBikes
     val packetLogs: StateFlow<List<PacketLogEntry>> = bleManager.packetLogs
     val liveNav: StateFlow<NavigationState> = MotoveynNotificationListener.liveNav
@@ -90,11 +103,24 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
     init {
+        // Wire handlebar M-button media controls when no call is active
+        bleManager.onHandlebarShortPressNoCall = { togglePlayPause() }
+        bleManager.onHandlebarLongPressNoCall = { skipNextTrack() }
+        bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
+
         // Poll real Android MediaSession + Hardware state every 2 seconds while app is alive
         viewModelScope.launch {
             while (isActive) {
                 refreshLiveDeviceState()
                 delay(2000L)
+            }
+        }
+        // Surface real BLE connect/ready/disconnect/failure confirmations as floating banners
+        viewModelScope.launch {
+            bleManager.uiEvent.collect { evt ->
+                if (evt != null) {
+                    postBanner(evt.message)
+                }
             }
         }
     }
@@ -157,7 +183,10 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     fun toggleDynamicMaterialYou() = updateSettings { it.copy(dynamicMaterialYou = !it.dynamicMaterialYou) }
     fun toggleWhatsappCalls() = updateSettings { it.copy(whatsappCallsEnabled = !it.whatsappCallsEnabled) }
     fun toggleCellularCalls() = updateSettings { it.copy(cellularCallerIdEnabled = !it.cellularCallerIdEnabled) }
-    fun toggleAutoConnect() = updateSettings { it.copy(autoConnectOnIgnition = !it.autoConnectOnIgnition) }
+    fun toggleAutoConnect() {
+        updateSettings { it.copy(autoConnectOnIgnition = !it.autoConnectOnIgnition) }
+        bleManager.autoConnectEnabled = _settings.value.autoConnectOnIgnition
+    }
     fun toggleProximityBlink() = updateSettings { it.copy(proximityBlinkUnder100m = !it.proximityBlinkUnder100m) }
 
     fun updateOdometer(odoKm: Int) {
@@ -434,15 +463,112 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         runCatching { getApplication<Application>().startActivity(intent) }
     }
 
+    // --- Real PII-Redacted BLE Debug Log Export (Downloads + Share Sheet) ---
+    fun exportDebugLog() {
+        val ctx = getApplication<Application>()
+        val logs = packetLogs.value
+        val hw = _hardware.value
+        val nav = liveNav.value
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fileName = "motoveyn_debug_log_$stamp.txt"
+
+        val report = buildString {
+            appendLine("=== Motoveyn Redacted BLE Debug Log ===")
+            appendLine("Generated : ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}")
+            appendLine("App       : ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Device    : ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
+            appendLine("BLE State : ${bleLinkState.value} | OTC Ready: ${otcReady.value} | MTU: ${negotiatedMtu.value}")
+            appendLine("Bike      : ${connectedDeviceName.value.ifBlank { "None" }}")
+            appendLine("Hardware  : BT=${hw.bluetoothOn} GPS=${hw.locationOn} NotifAccess=${hw.notificationAccessGranted} Bat=${hw.phoneBatteryPct}%")
+            appendLine("Listener  : connected=${MotoveynNotificationListener.listenerConnected.value}")
+            appendLine("Live Nav  : active=${nav.isActive} provider=${nav.provider.label} maneuver=${nav.maneuver.name} dist=${nav.distanceMeters}m blink=${nav.isBlinkingUnder100m}")
+            appendLine("Settings  : cluster=${_settings.value.clusterMode.label} blink100m=${_settings.value.proximityBlinkUnder100m}")
+            appendLine()
+            appendLine("--- Captured BLE & Protocol Frames (${logs.size}) ---")
+            if (logs.isEmpty()) {
+                appendLine("(no frames captured yet)")
+            } else {
+                logs.reversed().forEach { entry ->
+                    appendLine("${entry.direction} [${entry.opcode}] ${entry.summary}")
+                }
+            }
+        }
+
+        // 1. Save a persistent copy to Downloads (MediaStore on Android 10+)
+        var savedToDownloads = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Motoveyn")
+                }
+                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(report.toByteArray(Charsets.UTF_8))
+                    }
+                    savedToDownloads = true
+                }
+            }
+        } else {
+            runCatching {
+                val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: ctx.filesDir
+                File(dir, fileName).writeText(report, Charsets.UTF_8)
+                savedToDownloads = true
+            }
+        }
+
+        // 2. Write to cacheDir/logs/ and open Android Share sheet via FileProvider
+        val shareOpened = runCatching {
+            val cacheDir = File(ctx.cacheDir, "logs").apply { mkdirs() }
+            val shareFile = File(cacheDir, fileName).apply { writeText(report, Charsets.UTF_8) }
+            val shareUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", shareFile)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                putExtra(Intent.EXTRA_SUBJECT, "Motoveyn BLE Debug Log ($stamp)")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Share Motoveyn Debug Log").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+
+        val msg = when {
+            savedToDownloads && shareOpened -> "Saved to Downloads/Motoveyn/$fileName"
+            savedToDownloads -> "Saved to Downloads/Motoveyn/$fileName"
+            shareOpened -> "Opened Share sheet for $fileName"
+            else -> "Failed to export debug log"
+        }
+        postBanner(msg)
+    }
+
     // --- Diagnostics Simulator (explicitly user-triggered test packets) ---
     fun simulateTurn(maneuver: Maneuver, meters: Int, exit: Int = 0) {
-        bleManager.sendTurnByTurn(maneuver, meters, "Test Turn", exit, _settings.value.proximityBlinkUnder100m)
+        bleManager.sendTurnByTurn(
+            maneuver = maneuver,
+            distanceMeters = meters,
+            streetName = "Test Turn",
+            roundaboutExit = exit,
+            enableBlink = _settings.value.proximityBlinkUnder100m,
+            totalDistanceMeters = meters,
+            continuousStream = true
+        )
         postBanner("Sent ${maneuver.label} (${meters}m) packet")
     }
 
     fun simulateWhatsAppCall() {
         MotoveynNotificationListener.simulateCall("Test Caller", CallSource.WHATSAPP, bleManager)
         postBanner("Sent test WhatsApp call packet")
+    }
+
+    fun stopNavigation() {
+        bleManager.stopNavigation()
+        MotoveynNotificationListener.clearLiveNav()
+        postBanner("Navigation stopped · Cluster LCD cleared")
     }
 
     fun answerCall() = MotoveynNotificationListener.answerLiveCall(bleManager)

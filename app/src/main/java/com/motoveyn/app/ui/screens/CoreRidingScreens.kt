@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Calendar
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.ui.components.AccentPill
 import com.motoveyn.app.ui.components.BentoMetricTile
@@ -87,9 +88,17 @@ fun HomeScreen(
     val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
     val estRangeKm = if (avgMpg > 0) (avgMpg * settings.tankLiters).toInt() else 0
 
+    val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val greetingSub = when (hourOfDay) {
+        in 5..11 -> "morning"
+        in 12..16 -> "afternoon"
+        in 17..20 -> "evening"
+        else -> "night"
+    }
+
     WarmScreenShell(
         greetTop = "Good",
-        greetSub = if (colors.isDark) "night" else "evening",
+        greetSub = greetingSub,
         topIcon1 = Icons.Rounded.Settings,
         topIcon1Desc = "Settings",
         onTopIcon1 = { onNavigate("settings") },
@@ -451,6 +460,7 @@ fun NavigationHubScreen(
 ) {
     val colors = LocalMotoveynColors.current
     val nav by vm.liveNav.collectAsState()
+    val isTbtActive by vm.isTbtActive.collectAsState()
     val recents by vm.recentDestinations.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
 
@@ -494,11 +504,37 @@ fun NavigationHubScreen(
             }
         }
 
-        if (nav.isActive) {
+        if (nav.isActive || isTbtActive) {
             Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Active: ${nav.maneuver.label} in ${nav.distanceMeters}m", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                    Text(nav.streetName, fontSize = 12.sp, color = colors.inkSecondary)
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (nav.isActive) "Active: ${nav.maneuver.label} in ${nav.distanceMeters}m" else "Cluster Nav Active",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
+                        if (nav.streetName.isNotBlank()) {
+                            Text(nav.streetName, fontSize = 12.sp, color = colors.inkSecondary)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.stopNavigation() },
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.accent
+                    ) {
+                        Text(
+                            text = "Stop Nav",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onAccent,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -560,6 +596,10 @@ fun BleScannerScreen(
     val colors = LocalMotoveynColors.current
     val bikes by vm.discoveredBikes.collectAsState()
     val linkState by vm.bleLinkState.collectAsState()
+    val connectedName by vm.connectedDeviceName.collectAsState()
+    val connectedAddress by vm.connectedDeviceAddress.collectAsState()
+    val otcReady by vm.otcReady.collectAsState()
+    val mtu by vm.negotiatedMtu.collectAsState()
     val hw by vm.hardware.collectAsState()
     val settings by vm.settings.collectAsState()
 
@@ -612,6 +652,47 @@ fun BleScannerScreen(
             }
         }
 
+        if (linkState == BleLinkState.CONNECTED) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.accent
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Connected · ${connectedName.ifBlank { "Pulsar NS200" }}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onAccent
+                        )
+                        Text(
+                            text = if (otcReady) "OTC Cluster Ready · MTU $mtu · Bat ${hw.phoneBatteryPct}%" else "Discovering OTC cluster service...",
+                            fontSize = 11.sp,
+                            color = colors.onAccent.copy(alpha = 0.88f)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { onBack() },
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.onAccent
+                    ) {
+                        Text(
+                            text = "Done",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.bento) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -622,7 +703,10 @@ fun BleScannerScreen(
                     Text("Nearby BLE Devices", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                     Text("Turn NS200 ignition ON and tap Scan", fontSize = 11.sp, color = colors.inkSecondary)
                 }
-                AccentPill(text = linkState.name, pulse = linkState == BleLinkState.SCANNING)
+                AccentPill(
+                    text = if (linkState == BleLinkState.CONNECTED && otcReady) "READY" else linkState.name,
+                    pulse = linkState == BleLinkState.SCANNING || linkState == BleLinkState.CONNECTED
+                )
             }
         }
 
@@ -640,17 +724,23 @@ fun BleScannerScreen(
             }
         } else {
             bikes.forEach { bike ->
+                val isThisConnected = linkState == BleLinkState.CONNECTED && bike.address == connectedAddress
+                val isThisConnecting = linkState == BleLinkState.CONNECTING && bike.address == connectedAddress
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .clickable {
-                            vm.bleManager.connectToBike(bike)
-                            vm.postBanner("Connecting to ${bike.name}...")
+                            if (isThisConnected) {
+                                vm.postBanner("Already connected to ${bike.name}")
+                            } else if (!isThisConnecting) {
+                                vm.bleManager.connectToBike(bike)
+                                vm.postBanner("Connecting to ${bike.name}...")
+                            }
                         },
                     shape = RoundedCornerShape(18.dp),
                     color = colors.card,
-                    border = BorderStroke(1.dp, colors.strokeSubtle)
+                    border = BorderStroke(1.dp, if (isThisConnected) colors.accent else colors.strokeSubtle)
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -676,8 +766,21 @@ fun BleScannerScreen(
                             Text(bike.name, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
                             Text("${bike.clusterHint} · ${bike.rssi} dBm · ${bike.address}", fontSize = 10.sp, color = colors.inkSecondary)
                         }
-                        Surface(shape = RoundedCornerShape(999.dp), color = colors.inkPrimary) {
-                            Text("Connect", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isThisConnected) colors.accent else colors.inkPrimary
+                        ) {
+                            Text(
+                                text = when {
+                                    isThisConnected -> "Connected"
+                                    isThisConnecting -> "Connecting..."
+                                    else -> "Connect"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isThisConnected) colors.onAccent else colors.onInkPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }

@@ -476,6 +476,18 @@ fun DiagnosticsScreen(
                         }
                     }
                 }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { vm.stopNavigation() },
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.card
+                ) {
+                    Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text("Stop Nav / Clear LCD", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                    }
+                }
             }
         }
 
@@ -490,7 +502,7 @@ fun DiagnosticsScreen(
                     Text("PROTOCOL INSPECTOR", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.accent)
                     Text("PII REDACTED", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFFA6A6A0))
                 }
-                logs.take(6).forEach { log ->
+                logs.take(12).forEach { log ->
                     Text(
                         text = "${log.direction} ${log.opcode}  ${log.summary}",
                         fontFamily = FontFamily.Monospace,
@@ -505,12 +517,12 @@ fun DiagnosticsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable { vm.postBanner("Exported ${logs.size} redacted BLE log frames") },
+                .clickable { vm.exportDebugLog() },
             shape = RoundedCornerShape(16.dp),
             color = colors.bento
         ) {
             Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                Text("Export Redacted Debug Log", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Text("Export & Share Redacted Debug Log", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
             }
         }
     }
