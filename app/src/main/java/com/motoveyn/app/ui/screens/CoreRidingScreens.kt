@@ -1,5 +1,6 @@
 package com.motoveyn.app.ui.screens
 
+import com.motoveyn.app.ui.components.RideIcons
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,25 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.TurnRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,6 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -65,17 +53,76 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import com.motoveyn.app.ble.BleLinkState
+import com.motoveyn.app.model.NavigationShortcut
 import com.motoveyn.app.ui.components.AccentPill
-import com.motoveyn.app.ui.components.BentoMetricTile
+import com.motoveyn.app.ui.components.Metric
+import com.motoveyn.app.model.Maneuver
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.motoveyn.app.R
 import com.motoveyn.app.ui.components.MinimalListCard
 import com.motoveyn.app.ui.components.WarmScreenShell
 import com.motoveyn.app.ui.theme.LocalMotoveynColors
 import com.motoveyn.app.viewmodel.MotoveynViewModel
 
-/**
- * Screen 01 (Home Cockpit) & Screen 14 (OLED Dark Mode).
- * 100% live device state — zero mock music, zero fake BLE, zero fake nav.
- */
+// A diffuse pool of light separates the dark frame and wheels from the OLED canvas.
+private fun Modifier.bikeLighting(dark: Boolean) = drawWithCache {
+    val center = Offset(size.width * .5f, size.height * .55f)
+    val radius = minOf(size.width * .52f, size.height * .94f)
+    val light = Brush.radialGradient(
+        0f to Color(0xFF545961),
+        .55f to Color(0xA33C4148),
+        1f to Color(0x003C4148),
+        center = center, radius = radius
+    )
+    onDrawBehind {
+        if (dark) {
+            scale(1f, size.height * .54f / radius, center) {
+                drawCircle(light, radius, center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationSummary(nav: com.motoveyn.app.model.NavigationState, provider: String, onClick: () -> Unit) {
+    val c = LocalMotoveynColors.current
+    val arrow = when (nav.maneuver) {
+        Maneuver.TURN_LEFT -> RideIcons.TurnLeft
+        Maneuver.TURN_RIGHT -> RideIcons.TurnRight
+        Maneuver.TURN_SLIGHT_LEFT -> RideIcons.TurnSlightLeft
+        Maneuver.TURN_SLIGHT_RIGHT -> RideIcons.TurnSlightRight
+        Maneuver.TURN_SHARP_LEFT -> RideIcons.TurnSharpLeft
+        Maneuver.TURN_SHARP_RIGHT -> RideIcons.TurnSharpRight
+        Maneuver.KEEP_LEFT -> RideIcons.ForkLeft
+        Maneuver.KEEP_RIGHT -> RideIcons.ForkRight
+        Maneuver.U_TURN_LEFT -> RideIcons.UTurnLeft
+        Maneuver.U_TURN_RIGHT -> RideIcons.UTurnRight
+        Maneuver.ROUNDABOUT_LEFT -> RideIcons.RoundaboutLeft
+        Maneuver.ROUNDABOUT_RIGHT -> RideIcons.RoundaboutRight
+        Maneuver.DESTINATION_REACHED -> RideIcons.Flag
+        Maneuver.STRAIGHT -> RideIcons.Straight
+        Maneuver.UNKNOWN -> RideIcons.Navigation
+    }
+    val instruction = when {
+        !nav.isActive -> "Where are you riding?"
+        nav.maneuver == Maneuver.UNKNOWN || nav.distanceMeters <= 0 -> nav.maneuver.label
+        else -> "${nav.maneuver.label} in ${nav.distanceMeters} m"
+    }
+    Surface(onClick = onClick, color = c.bento, shape = RoundedCornerShape(20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 19.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(if (nav.isActive) arrow else RideIcons.Navigation, null, tint = c.accent, modifier = Modifier.size(34.dp))
+            Column(Modifier.weight(1f)) {
+                Text(instruction, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = c.inkPrimary)
+                Text(if (nav.isActive) listOf(nav.streetName, nav.etaText).filter { it.isNotBlank() }
+                    .joinToString(" · ").ifBlank { provider } else "Navigate with $provider",
+                    fontSize = 13.sp, color = c.inkSecondary)
+            }
+        }
+    }
+}
+
 @Composable
 fun HomeScreen(
     vm: MotoveynViewModel,
@@ -96,261 +143,70 @@ fun HomeScreen(
     val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
     val estRangeKm = if (avgMpg > 0) (avgMpg * settings.tankLiters).toInt() else 0
 
-    val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val greetingSub = when (hourOfDay) {
-        in 5..11 -> "morning"
-        in 12..16 -> "afternoon"
-        in 17..20 -> "evening"
-        else -> "night"
-    }
-
     WarmScreenShell(
-        greetTop = "Good",
-        greetSub = greetingSub,
-        topIcon1 = Icons.Rounded.Settings,
-        topIcon1Desc = "Settings",
-        onTopIcon1 = { onNavigate("settings") },
-        topIcon2 = if (colors.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-        topIcon2Desc = "Toggle OLED Dark Mode",
-        onTopIcon2 = { vm.toggleOledDarkMode() }
+        title = "Pulsar NS200", root = true,
+        headerStatus = {
+            val connected = linkState == BleLinkState.CONNECTED
+            Row(Modifier.clickable { onNavigate("scanner") }.heightIn(min = 48.dp).padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (connected) Box(Modifier.size(7.dp).background(
+                    if (colors.isDark) Color(0xFF77CF9C) else Color(0xFF227449), CircleShape))
+                Text(when (linkState) {
+                    BleLinkState.CONNECTED -> "Connected"
+                    BleLinkState.SCANNING -> "Scanning…"
+                    BleLinkState.CONNECTING -> "Connecting…"
+                    BleLinkState.DISCONNECTED -> "Pair bike"
+                }, color = if (connected) colors.inkSecondary else colors.accent,
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        }
     ) {
-        // Non-blocking hardware readiness chips (only shown when something needs enabling)
+        if (liveRide.isRecording) {
+            Text("Recording ride · ${"%.1f".format(liveRide.distanceKm)} km · ${liveRide.currentSpeedKmh.toInt()} km/h",
+                color = colors.accent, fontWeight = FontWeight.SemiBold)
+        }
+        Image(painterResource(R.drawable.ns200_profile), "Pulsar NS200 · Pair bike", modifier = Modifier
+            .fillMaxWidth().height(if (liveRide.isRecording) 150.dp else 181.dp)
+            .bikeLighting(colors.isDark)
+            .clickable { onNavigate("scanner") })
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Metric("Odometer", "%,d km".format(settings.odometerKm), Modifier.weight(1f).clickable { onNavigate("garage") })
+            Box(Modifier.width(1.dp).height(40.dp).background(colors.strokeSubtle))
+            Metric("Est. range", if (estRangeKm > 0) "$estRangeKm km" else "Log fuel",
+                Modifier.weight(1f).clickable { onNavigate("fuel") }.padding(start = 18.dp))
+        }
+        NavigationSummary(nav, settings.navProvider.label) { onNavigate("navhub") }
         if (!hw.bluetoothOn || !hw.locationOn || !hw.notificationAccessGranted) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!hw.bluetoothOn) {
-                    SetupAction("Turn on Bluetooth", Modifier.weight(1f)) { vm.openBluetoothSettings() }
-                }
-                if (!hw.locationOn) {
-                    SetupAction("Turn on location", Modifier.weight(1f)) { vm.openLocationSettings() }
-                }
-                if (!hw.notificationAccessGranted) {
-                    SetupAction("Allow notifications", Modifier.weight(1f)) { vm.openNotificationListenerSettings() }
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!hw.bluetoothOn) SetupAction("Turn on Bluetooth", Modifier.weight(1f)) { vm.openBluetoothSettings() }
+                if (!hw.locationOn) SetupAction("Turn on location", Modifier.weight(1f)) { vm.openLocationSettings() }
+                if (!hw.notificationAccessGranted) SetupAction("Allow notifications", Modifier.weight(1f)) { vm.openNotificationListenerSettings() }
             }
         }
-
-        // Bike Title + Real BLE Link State Pill + '+' Pair Button
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Pulsar NS200", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                val pillLabel = when (linkState) {
-                    BleLinkState.CONNECTED -> "Connected · ${connectedBike.ifBlank { "NS200" }}"
-                    BleLinkState.SCANNING -> "Scanning BLE..."
-                    BleLinkState.CONNECTING -> "Connecting..."
-                    BleLinkState.DISCONNECTED -> "Not Connected · Tap to Pair"
-                }
-                AccentPill(
-                    text = pillLabel,
-                    pulse = linkState == BleLinkState.CONNECTED,
-                    useDark = linkState == BleLinkState.DISCONNECTED,
-                    onClick = { onNavigate("scanner") }
-                )
-                if (liveRide.isRecording) {
-                    Text(
-                        text = "Recording ride · ${"%.1f".format(liveRide.distanceKm)} km · ${liveRide.currentSpeedKmh.toInt()} km/h",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accent
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.bento)
-                    .clickable { onNavigate("scanner") },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Scan & Pair Bike", tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
-            }
-        }
-
-        // Two Live Bento Tiles (Real Nav State + Real Computed Fuel Range / Phone Battery)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BentoMetricTile(
-                titleLine1 = "Next",
-                titleLine2 = "turn",
-                valueText = if (nav.isActive) "${nav.distanceMeters}m" else "Idle",
-                subtitle = if (nav.isActive) nav.streetName.ifBlank { nav.maneuver.label } else "Start ${settings.navProvider.label}",
-                ringProgress = if (nav.isActive) (if (nav.distanceMeters < 100) 0.92f else 0.65f) else 0.08f,
-                useAccentRing = nav.isActive,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate("navhub") }
-            )
-            BentoMetricTile(
-                titleLine1 = "Fuel",
-                titleLine2 = "range",
-                valueText = if (estRangeKm > 0) "${estRangeKm}km" else "-- km",
-                subtitle = if (avgMpg > 0) "${"%.1f".format(avgMpg)} km/L · ${hw.phoneBatteryPct}% bat" else "Log fuel · ${hw.phoneBatteryPct}% bat",
-                ringProgress = if (estRangeKm > 0) (estRangeKm / 480f).coerceIn(0.15f, 1f) else (hw.phoneBatteryPct / 100f),
-                useAccentRing = false,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate("fuel") }
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Cluster & Riding", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-            Text(
-                text = "Diagnostics",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.accent,
-                modifier = Modifier.clickable { onNavigate("diagnostics") }
-            )
-        }
-
         MinimalListCard(
-            icon = Icons.Rounded.TurnRight,
-            title = "${settings.navProvider.label} Turn-by-Turn",
-            subtitle = when {
-                !hw.notificationAccessGranted -> "Allow Notification Access to mirror turns"
-                nav.isActive -> "${nav.maneuver.label} in ${nav.distanceMeters}m"
-                else -> "Ready · Start a route in ${settings.navProvider.label}"
-            },
-            trailingIcon = Icons.Rounded.MoreVert,
-            onClick = {
-                if (!hw.notificationAccessGranted) vm.openNotificationListenerSettings()
-                else onNavigate("navhub")
-            }
-        )
-
-        MinimalListCard(
-            icon = Icons.Rounded.Call,
-            title = "WhatsApp & Cellular Calls",
+            icon = RideIcons.Phone,
+            title = "Calls & messages",
             subtitle = when {
                 !hw.notificationAccessGranted -> "Allow Notification Access for WhatsApp calls"
-                settings.whatsappCallsEnabled -> "Mirrors caller ID & handlebar answer"
+                settings.whatsappCallsEnabled -> "Phone and WhatsApp"
                 else -> "WhatsApp calls paused in Settings"
             },
-            trailingIcon = Icons.Rounded.MoreVert,
+            trailingIcon = RideIcons.ChevronRight,
             onClick = { onNavigate("call") }
         )
 
-        // Auto Parking Pin ("Find My NS200") Card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.bento
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (media.hasActiveSession) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable {
+                        if (!hw.notificationAccessGranted) vm.openNotificationListenerSettings()
+                        else vm.refreshLiveDeviceState()
+                    },
+                shape = RoundedCornerShape(20.dp),
+                color = colors.bento
             ) {
-                Box(
-                    modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.card),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = if (parkingPin != null) colors.accent else colors.inkPrimary, modifier = Modifier.size(18.dp))
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Find My NS200", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                    val pin = parkingPin
-                    Text(
-                        text = if (pin != null) {
-                            val t = SimpleDateFormat("dd MMM · HH:mm", Locale.US).format(Date(pin.timestampMs))
-                            "Parked $t · ${pin.label.ifBlank { "GPS saved" }}"
-                        } else {
-                            "Auto-pins GPS on ignition OFF"
-                        },
-                        fontSize = 11.sp,
-                        color = colors.inkSecondary
-                    )
-                }
-                if (parkingPin != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.openWalkBackToBike() },
-                            shape = RoundedCornerShape(999.dp),
-                            color = colors.accent
-                        ) {
-                            Text(
-                                text = "Walk Back",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onAccent,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                            )
-                        }
-                        Surface(
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.clearParkingPin() },
-                            shape = RoundedCornerShape(999.dp),
-                            color = colors.card,
-                            border = BorderStroke(1.dp, colors.strokeSubtle)
-                        ) {
-                            Text(
-                                text = "Clear",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.inkPrimary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                } else {
-                    Surface(
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { vm.pinBikeNow() },
-                        shape = RoundedCornerShape(999.dp),
-                        color = colors.card,
-                        border = BorderStroke(1.dp, colors.strokeSubtle)
-                    ) {
-                        Text(
-                            text = "Pin Now",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.inkPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // REAL Media Control Card (Reads actual MediaSessionManager; shows idle state when nothing is playing!)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .clickable {
-                    if (!hw.notificationAccessGranted) vm.openNotificationListenerSettings()
-                    else vm.refreshLiveDeviceState()
-                },
-            shape = RoundedCornerShape(20.dp),
-            color = colors.bento
-        ) {
-            if (!media.hasActiveSession) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.card),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(18.dp))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("No media playing", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                        Text(
-                            if (hw.notificationAccessGranted) "Play music in Spotify or YouTube Music"
-                            else "Grant Notification Access to control music",
-                            fontSize = 11.sp,
-                            color = colors.inkSecondary
-                        )
-                    }
-                }
-            } else {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -366,27 +222,27 @@ fun HomeScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                modifier = Modifier.size(34.dp).clip(CircleShape).background(if (colors.isDark) colors.card else Color.White).clickable { vm.skipPrevTrack() },
+                                modifier = Modifier.size(48.dp).clip(CircleShape).clickable { vm.skipPrevTrack() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
+                                Icon(RideIcons.SkipPrevious, contentDescription = "Previous", tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
                             }
                             Box(
-                                modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.accent).clickable { vm.togglePlayPause() },
+                                modifier = Modifier.size(48.dp).clip(CircleShape).background(colors.accent).clickable { vm.togglePlayPause() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    if (media.isPlaying) RideIcons.Pause else RideIcons.PlayArrow,
                                     contentDescription = "Play/Pause",
                                     tint = colors.onAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             Box(
-                                modifier = Modifier.size(34.dp).clip(CircleShape).background(if (colors.isDark) colors.card else Color.White).clickable { vm.skipNextTrack() },
+                                modifier = Modifier.size(48.dp).clip(CircleShape).clickable { vm.skipNextTrack() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
+                                Icon(RideIcons.SkipNext, contentDescription = "Next", tint = colors.inkPrimary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -395,7 +251,25 @@ fun HomeScreen(
                     }
                 }
             }
+        } else {
+            MinimalListCard(RideIcons.MusicNote, title = "Media controls",
+                subtitle = if (hw.notificationAccessGranted) "No music playing" else "Allow notification access to control music",
+                onClick = { if (hw.notificationAccessGranted) vm.refreshLiveDeviceState() else vm.openNotificationListenerSettings() })
         }
+        MinimalListCard(RideIcons.LocationOn, title = "Find my bike",
+            subtitle = parkingPin?.let { pin ->
+                val time = SimpleDateFormat("dd MMM · HH:mm", Locale.US).format(Date(pin.timestampMs))
+                "Parked $time · ${pin.label.ifBlank { "GPS saved" }}"
+            } ?: "Save your current parking location",
+            trailingText = if (parkingPin == null) "Pin now" else "Walk back",
+            onClick = { if (parkingPin == null) vm.pinBikeNow() else vm.openWalkBackToBike() })
+        if (parkingPin != null) TextButton(onClick = { vm.clearParkingPin() }) { Text("Clear parking pin") }
+
+        MinimalListCard(if (colors.isDark) RideIcons.LightMode else RideIcons.DarkMode,
+            title = if (colors.isDark) "Use light mode" else "Use dark mode", subtitle = "",
+            onClick = vm::toggleOledDarkMode)
+        MinimalListCard(RideIcons.MonitorHeart, title = "Diagnostics", subtitle = "${connectedBike.ifBlank { "Bluetooth" }} · Phone ${hw.phoneBatteryPct}%",
+            onClick = { onNavigate("diagnostics") })
     }
 }
 
@@ -412,12 +286,11 @@ fun CallBridgeScreen(
     val hw by vm.hardware.collectAsState()
 
     WarmScreenShell(
-        greetTop = if (call.hasCall) (if (call.isActive) "Active" else "Incoming") else "Call",
-        greetSub = if (call.hasCall) "call" else "bridge",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
+        title = if (call.isRinging) "Incoming call" else if (call.isActive) "Active call" else "Calls",
+        topIcon1 = RideIcons.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.Call,
+        topIcon2 = RideIcons.Phone,
         topIcon2Desc = "Send Test Call",
         onTopIcon2 = { vm.simulateWhatsAppCall() }
     ) {
@@ -434,72 +307,29 @@ fun CallBridgeScreen(
             }
         }
 
-        // Live NS200 Segmented LCD Preview Card
-        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("NS200 LCD Cluster Status", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkSecondary)
-                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = colors.lcdBg) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = when {
-                                    call.isActive -> "ACTIVE CALL"
-                                    call.isRinging -> "INCOMING CALL"
-                                    else -> "LISTENING"
-                                },
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accent
-                            )
-                            Text(
-                                text = if (call.hasCall) call.lcdDisplayName else "NO ACTIVE CALL",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Text("BLE 0x0210", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = Color(0xFFA6A6A0))
-                    }
-                }
-            }
-        }
-
         if (call.hasCall) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { vm.answerCall() },
-                shape = RoundedCornerShape(18.dp),
-                color = colors.inkPrimary
-            ) {
-                Box(modifier = Modifier.padding(vertical = 17.dp), contentAlignment = Alignment.Center) {
-                    Text(if (call.isActive) "Call Active" else "Answer Call", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onInkPrimary)
+            Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.size(96.dp).background(colors.accentContainer, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(call.callerName.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString("").uppercase(),
+                        fontSize = 33.sp, fontWeight = FontWeight.Bold, color = colors.onAccentContainer)
                 }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { vm.declineCall() },
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.accent
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("Decline", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onAccent)
-                    }
-                }
-                Surface(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable {
-                        vm.declineCall()
-                        vm.postBanner("Call declined")
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.bento
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("Dismiss", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                Text(call.callerName.ifBlank { "Unknown caller" }, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+                Text("Cluster display · ${call.lcdDisplayName}", color = colors.inkSecondary)
+                Row(Modifier.fillMaxWidth().padding(top = 26.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    listOf(false, true).forEach { answer ->
+                        if (!answer || call.isRinging) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(62.dp).clip(CircleShape)
+                                    .background(if (answer) Color(0xFF218850) else Color(0xFFC63D39))
+                                    .clickable { if (answer) vm.answerCall() else vm.declineCall() },
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(if (answer) RideIcons.Phone else RideIcons.CallEnd,
+                                        if (answer) "Answer" else "End call", tint = Color.White)
+                                }
+                                Text(if (answer) "Answer" else if (call.isActive) "End call" else "Decline", color = colors.inkPrimary)
+                            }
+                        }
                     }
                 }
             }
@@ -526,6 +356,47 @@ fun CallBridgeScreen(
  * Screen 08: Navigation Hub & Search (Real Google Maps / Waze Intents + Persisted Recents).
  */
 @Composable
+internal fun ShortcutEditor(vm: MotoveynViewModel, shortcut: NavigationShortcut, dismiss: () -> Unit) {
+    val saved = remember(shortcut) { vm.shortcutAddress(shortcut) }
+    var address by remember(shortcut) { mutableStateOf(saved) }
+    AlertDialog(
+        onDismissRequest = { dismiss() },
+        title = { Text("Set ${shortcut.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Choose ${shortcut.label} in Google Maps, or save an address on this phone for one-tap navigation.")
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Full address or coordinates") },
+                    singleLine = true,
+                    isError = NavigationShortcut.fromQuery(address) != null
+                )
+                TextButton(onClick = { dismiss(); vm.openGoogleMaps() }) {
+                    Text("Open Google Maps")
+                }
+                if (saved.isNotBlank()) {
+                    TextButton(onClick = { vm.saveShortcut(shortcut, ""); dismiss() }) {
+                        Text("Remove saved address")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = address.isNotBlank() && NavigationShortcut.fromQuery(address) == null,
+                onClick = {
+                    vm.saveShortcut(shortcut, address)
+                    dismiss()
+                    vm.launchExternalNavigation(shortcut.label)
+                }
+            ) { Text("Save and navigate") }
+        },
+        dismissButton = { TextButton(onClick = { dismiss() }) { Text("Cancel") } }
+    )
+}
+
+@Composable
 fun NavigationHubScreen(
     vm: MotoveynViewModel,
     onBack: () -> Unit
@@ -534,23 +405,31 @@ fun NavigationHubScreen(
     val nav by vm.liveNav.collectAsState()
     val isTbtActive by vm.isTbtActive.collectAsState()
     val recents by vm.recentDestinations.collectAsState()
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf<NavigationShortcut?>(null) }
+
+    fun navigate(query: String) {
+        val shortcut = NavigationShortcut.fromQuery(query)
+        if (shortcut != null && vm.shortcutAddress(shortcut).isBlank()) editing = shortcut
+        else vm.launchExternalNavigation(query)
+    }
+
+    editing?.let { shortcut -> ShortcutEditor(vm, shortcut) { editing = null } }
 
     WarmScreenShell(
-        greetTop = "Navigate",
-        greetSub = "anywhere",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
+        title = "Navigate",
+        topIcon1 = RideIcons.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.TurnRight,
+        topIcon2 = RideIcons.TurnRight,
         topIcon2Desc = "Launch Navigation",
-        onTopIcon2 = { if (searchQuery.isNotBlank()) vm.launchExternalNavigation(searchQuery) }
+        onTopIcon2 = { if (searchQuery.isNotBlank()) navigate(searchQuery) }
     ) {
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             placeholder = { Text("Where are you riding?", fontSize = 13.sp, color = colors.inkSecondary) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.inkSecondary) },
+            leadingIcon = { Icon(RideIcons.Search, contentDescription = null, tint = colors.inkSecondary) },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -566,7 +445,7 @@ fun NavigationHubScreen(
 
         if (searchQuery.isNotBlank()) {
             Surface(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { vm.launchExternalNavigation(searchQuery) },
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { navigate(searchQuery) },
                 shape = RoundedCornerShape(16.dp),
                 color = colors.accent
             ) {
@@ -611,24 +490,29 @@ fun NavigationHubScreen(
             }
         }
 
-        Text("Quick Shortcuts", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Quick Shortcuts", modifier = Modifier.weight(1f), fontSize = 14.sp,
+                fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+            NavigationShortcut.entries.forEach { shortcut ->
+                TextButton(onClick = { editing = shortcut }) { Text("Edit ${shortcut.label}", fontSize = 12.sp) }
+            }
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Home" to "Home", "Work" to "Work", "Petrol" to "petrol station near me").forEach { (lbl, q) ->
-                Surface(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { vm.launchExternalNavigation(q) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.bento
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                        Text(lbl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                    }
+            listOf("Home" to RideIcons.Home, "Work" to RideIcons.Work,
+                "Petrol" to RideIcons.LocalGasStation).forEach { (label, icon) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(colors.bento)
+                    .clickable { navigate(if (label == "Petrol") "petrol station near me" else label) }
+                    .padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, null, tint = colors.accent)
+                    Text(label, color = colors.inkPrimary, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Nearest Hospital" to "hospital near me", "Bajaj Service" to "Bajaj service center near me").forEach { (lbl, q) ->
                 Surface(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { vm.launchExternalNavigation(q) },
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { navigate(q) },
                     shape = RoundedCornerShape(14.dp),
                     color = colors.bento
                 ) {
@@ -649,8 +533,8 @@ fun NavigationHubScreen(
                 MinimalListCard(
                     title = dest.name,
                     subtitle = dest.subtitle,
-                    trailingIcon = if (dest.isFavorite) Icons.Rounded.Star else Icons.Rounded.TurnRight,
-                    onClick = { vm.launchExternalNavigation(dest.name) }
+                    trailingIcon = if (dest.isFavorite) RideIcons.Star else RideIcons.TurnRight,
+                    onClick = { navigate(dest.name) }
                 )
             }
         }
@@ -702,15 +586,19 @@ fun BleScannerScreen(
     }
 
     WarmScreenShell(
-        greetTop = "Scan &",
-        greetSub = "pair bike",
-        topIcon1 = Icons.Rounded.Refresh,
-        topIcon1Desc = "Scan BLE",
-        onTopIcon1 = { requestAndScan() },
-        topIcon2 = Icons.AutoMirrored.Rounded.ArrowBack,
-        topIcon2Desc = "Back",
-        onTopIcon2 = onBack
+        title = "Pair bike",
+        topIcon1 = RideIcons.ArrowBack,
+        topIcon1Desc = "Back",
+        onTopIcon1 = onBack,
+        topIcon2 = RideIcons.Refresh,
+        topIcon2Desc = "Scan BLE",
+        onTopIcon2 = { requestAndScan() }
     ) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(RideIcons.Bluetooth, null, tint = colors.accent, modifier = Modifier.size(48.dp))
+            Text(connectedName.ifBlank { "Pulsar NS200" }, color = colors.inkPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
         if (!hw.bluetoothOn) {
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { vm.openBluetoothSettings() },

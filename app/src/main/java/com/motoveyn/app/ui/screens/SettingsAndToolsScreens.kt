@@ -1,5 +1,6 @@
 package com.motoveyn.app.ui.screens
 
+import com.motoveyn.app.ui.components.RideIcons
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -18,15 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Warning
+import com.motoveyn.app.ui.components.SectionTitle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
@@ -66,22 +59,56 @@ import com.motoveyn.app.viewmodel.MotoveynViewModel
 @Composable
 fun SettingsScreen(
     vm: MotoveynViewModel,
-    onNavigate: (String) -> Unit,
-    onBack: () -> Unit
+    onNavigate: (String) -> Unit
 ) {
     val colors = LocalMotoveynColors.current
     val settings by vm.settings.collectAsState()
 
     WarmScreenShell(
-        greetTop = "App",
-        greetSub = "settings",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
-        topIcon1Desc = "Back",
-        onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.Check,
-        topIcon2Desc = "Done",
-        onTopIcon2 = onBack
+        title = "Settings", root = true
     ) {
+        SectionTitle("Bike & riding")
+        MinimalListCard(RideIcons.Garage, title = "Bike details",
+            subtitle = "${settings.bikeModel} · ${settings.odometerKm} km", onClick = { onNavigate("bike_setup") })
+        MinimalListCard(RideIcons.Navigation, title = "Cluster & navigation",
+            subtitle = "${settings.clusterMode.label} · ${settings.navProvider.label}", onClick = { onNavigate("onboarding") })
+        MinimalListCard(RideIcons.Notifications, title = "Calls & messages",
+            subtitle = "", onClick = { onNavigate("alerts") })
+        MotoveynToggleRow(
+            title = "Connect on ignition",
+            subtitle = "",
+            checked = settings.autoConnectOnIgnition,
+            onCheckedChange = { vm.toggleAutoConnect() }
+        )
+        MotoveynToggleRow(
+            title = "Record rides automatically",
+            subtitle = "",
+            checked = settings.autoRideLoggingEnabled,
+            onCheckedChange = { vm.toggleAutoRideLogging() }
+        )
+        MotoveynToggleRow(
+            title = "Save parking location",
+            subtitle = "",
+            checked = settings.autoParkingPinEnabled,
+            onCheckedChange = { vm.toggleAutoParkingPin() }
+        )
+
+        SectionTitle("Appearance & region")
+        // Material You Dynamic Color & OLED Dark Mode
+        MotoveynToggleRow(
+            title = "Dynamic color",
+            subtitle = "",
+            checked = settings.dynamicMaterialYou,
+            onCheckedChange = { vm.toggleDynamicMaterialYou() }
+        )
+
+        MotoveynToggleRow(
+            title = "OLED Dark Mode",
+            subtitle = "",
+            checked = settings.oledDarkMode,
+            onCheckedChange = { vm.toggleOledDarkMode() }
+        )
+
         // Currency Switcher Card (LKR / INR)
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -118,49 +145,57 @@ fun SettingsScreen(
             }
         }
 
-        // Material You Dynamic Color & OLED Dark Mode
-        MotoveynToggleRow(
-            title = "Dynamic color",
-            subtitle = "Use your wallpaper colors instead of terracotta",
-            checked = settings.dynamicMaterialYou,
-            onCheckedChange = { vm.toggleDynamicMaterialYou() }
-        )
+        SectionTitle("Data & support")
+        MinimalListCard(RideIcons.Shield, title = "Backup & restore", subtitle = "Encrypted offline backups",
+            onClick = { onNavigate("backup") })
+        MinimalListCard(RideIcons.MonitorHeart, title = "Bluetooth diagnostics", subtitle = "Test turns, calls and export logs",
+            onClick = { onNavigate("diagnostics") })
+        MinimalListCard(RideIcons.Phone, title = "Status & SOS", subtitle = "Permissions and emergency contacts",
+            onClick = { onNavigate("emergency") })
+    }
+}
 
-        MotoveynToggleRow(
-            title = "OLED Dark Mode",
-            subtitle = "Pure black background for night rides",
-            checked = settings.oledDarkMode,
-            onCheckedChange = { vm.toggleOledDarkMode() }
-        )
+@Composable
+fun AlertSettingsScreen(vm: MotoveynViewModel, onBack: () -> Unit) {
+    val settings by vm.settings.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val phonePermission = android.Manifest.permission.READ_PHONE_STATE
+    fun hasPhoneAccess() = context.checkSelfPermission(phonePermission) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    var phoneAccess by remember { mutableStateOf(hasPhoneAccess()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        phoneAccess = hasPhoneAccess()
+        onPauseOrDispose { }
+    }
+    val requestPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        phoneAccess = granted
+        if (granted && !vm.settings.value.cellularCallerIdEnabled) vm.toggleCellularCalls()
+        if (!granted) vm.postBanner("Allow Phone access in Android app settings for incoming and missed calls")
+    }
 
-        Text("Bike connection and calls", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-
+    WarmScreenShell(
+        title = "Calls & messages",
+        topIcon1 = RideIcons.ArrowBack, topIcon1Desc = "Back", onTopIcon1 = onBack,
+        topIcon2 = RideIcons.Check, topIcon2Desc = "Done", onTopIcon2 = onBack
+    ) {
+        SectionTitle("Calls")
         MotoveynToggleRow(
-            title = "WhatsApp Voice Calls",
+            title = "WhatsApp voice calls",
             subtitle = "Show the caller and answer from the handlebar",
             checked = settings.whatsappCallsEnabled,
             onCheckedChange = { vm.toggleWhatsappCalls() }
         )
         MotoveynToggleRow(
-            title = "Cellular Caller ID",
-            subtitle = "Forward incoming & missed calls via BLE",
-            checked = settings.cellularCallerIdEnabled,
-            onCheckedChange = { vm.toggleCellularCalls() }
+            title = "Cellular caller ID",
+            subtitle = if (phoneAccess) "Forward incoming & missed calls via BLE"
+                else "Enable to allow Phone access for incoming and missed calls",
+            checked = settings.cellularCallerIdEnabled && phoneAccess,
+            onCheckedChange = { enabled ->
+                if (enabled && !hasPhoneAccess()) requestPhone.launch(phonePermission)
+                else if (enabled != settings.cellularCallerIdEnabled) vm.toggleCellularCalls()
+            }
         )
-        MotoveynToggleRow(
-            title = "Auto-Connect on Ignition",
-            subtitle = "Reconnect when you turn on the ignition",
-            checked = settings.autoConnectOnIgnition,
-            onCheckedChange = { vm.toggleAutoConnect() }
-        )
-        MotoveynToggleRow(
-            title = "Turn reminder",
-            subtitle = "Blink within 100 m of a turn on supported clusters",
-            checked = settings.proximityBlinkUnder100m,
-            onCheckedChange = { vm.toggleProximityBlink() }
-        )
-
-        Text("Notifications and tracking", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+        SectionTitle("Message alerts")
         MotoveynToggleRow(
             title = "Quiet Ride Mode (DND)",
             subtitle = "Pause chat alerts during navigation",
@@ -185,25 +220,6 @@ fun SettingsScreen(
             checked = settings.telegramAlertsEnabled,
             onCheckedChange = { vm.toggleTelegramAlerts() }
         )
-        MotoveynToggleRow(
-            title = "Auto Ride Logger (GPS)",
-            subtitle = "Logs trips on connect and syncs to odometer",
-            checked = settings.autoRideLoggingEnabled,
-            onCheckedChange = { vm.toggleAutoRideLogging() }
-        )
-        MotoveynToggleRow(
-            title = "Auto Parking Pin",
-            subtitle = "Saves GPS location when NS200 ignition turns OFF",
-            checked = settings.autoParkingPinEnabled,
-            onCheckedChange = { vm.toggleAutoParkingPin() }
-        )
-
-        Text("Tools & Setup", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-        MinimalListCard(title = "Bike details", subtitle = "Purchase date and previous service", trailingText = "Edit", onClick = { onNavigate("bike_setup") })
-        MinimalListCard(title = "Cluster & Navigation", subtitle = "${settings.bikeModel} · ${settings.clusterMode.label}", trailingText = "Open", onClick = { onNavigate("onboarding") })
-        MinimalListCard(title = "Encrypted Backup & Restore", subtitle = "Export or restore .pnav file · Offline only", trailingText = "Open", onClick = { onNavigate("backup") })
-        MinimalListCard(title = "BLE Diagnostics & Simulator", subtitle = "Test turns, calls & export debug logs", trailingText = "Open", onClick = { onNavigate("diagnostics") })
-        MinimalListCard(title = "Hardware Status & SOS", subtitle = "Permissions check + emergency quick-dial", trailingText = "Open", onClick = { onNavigate("emergency") })
     }
 }
 
@@ -220,19 +236,23 @@ fun OnboardingScreen(
     val settings by vm.settings.collectAsState()
 
     WarmScreenShell(
-        greetTop = "Welcome",
-        greetSub = "rider",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
+        title = "Cluster & navigation",
+        topIcon1 = RideIcons.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.Bluetooth,
+        topIcon2 = RideIcons.Bluetooth,
         topIcon2Desc = "Pair",
         onTopIcon2 = { onNavigate("scanner") }
     ) {
-        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-            MotoveynBrandLogo(animateReveal = true, showWordmark = true, bikeWidth = 150.dp)
-        }
+        MotoveynToggleRow(
+            title = "Turn reminder",
+            subtitle = "Blink within 100 m of a turn on supported clusters",
+            checked = settings.proximityBlinkUnder100m,
+            onCheckedChange = { vm.toggleProximityBlink() }
+        )
 
+        MinimalListCard(RideIcons.Navigation, title = "Saved destinations",
+            subtitle = "Set Home and Work", onClick = { onNavigate("navhub") })
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Motorcycle Model", fontSize = 11.sp, color = colors.inkSecondary)
@@ -338,15 +358,17 @@ fun BackupPrivacyScreen(
     }
 
     WarmScreenShell(
-        greetTop = "Backup &",
-        greetSub = "privacy",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
+        title = "Backup & restore",
+        topIcon1 = RideIcons.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.Lock,
+        topIcon2 = RideIcons.Lock,
         topIcon2Desc = "Export",
         onTopIcon2 = { vm.exportEncryptedBackup(password) }
     ) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Icon(RideIcons.Shield, null, tint = colors.accent, modifier = Modifier.size(52.dp))
+        }
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -442,15 +464,18 @@ fun DiagnosticsScreen(
     val logs by vm.packetLogs.collectAsState()
 
     WarmScreenShell(
-        greetTop = "BLE",
-        greetSub = "diagnostics",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
+        title = "Diagnostics",
+        topIcon1 = RideIcons.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.PlayArrow,
+        topIcon2 = RideIcons.PlayArrow,
         topIcon2Desc = "Simulate Turn",
         onTopIcon2 = { vm.simulateTurn(Maneuver.TURN_RIGHT, 85) }
     ) {
+        val link by vm.bleLinkState.collectAsState()
+        val bike by vm.connectedDeviceName.collectAsState()
+        MinimalListCard(RideIcons.Bluetooth, title = bike.ifBlank { "Pulsar NS200" },
+            subtitle = "Bluetooth connection", trailingText = link.name.lowercase().replaceFirstChar { it.uppercase() })
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.bento) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -569,32 +594,22 @@ fun WarningsEmergencyScreen(
     val hw by vm.hardware.collectAsState()
 
     WarmScreenShell(
-        greetTop = "Status &",
-        greetSub = "emergency",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack,
+        title = "Status & SOS",
+        topIcon1 = RideIcons.ArrowBack,
         topIcon1Desc = "Back",
         onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.Call,
+        topIcon2 = RideIcons.Phone,
         topIcon2Desc = "Call SOS",
         onTopIcon2 = { vm.dialEmergency(settings.currency.sosNumber) }
     ) {
-        // Real Live Non-Blocking Hardware Warning Badges
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val badges = listOf(
-                Triple(if (hw.bluetoothOn) "BT ON" else "BT OFF", if (hw.bluetoothOn) colors.bento else Color(0xFFFCE8E6), if (hw.bluetoothOn) colors.inkPrimary else Color(0xFFB3261E)) to { vm.openBluetoothSettings() },
-                Triple(if (hw.locationOn) "GPS ON" else "GPS OFF", if (hw.locationOn) colors.bento else Color(0xFFFEF3C7), if (hw.locationOn) colors.inkPrimary else Color(0xFF92400E)) to { vm.openLocationSettings() },
-                Triple(if (hw.notificationAccessGranted) "NOTIF ON" else "PERMS", if (hw.notificationAccessGranted) colors.bento else Color(0xFFFCE8E6), if (hw.notificationAccessGranted) colors.inkPrimary else Color(0xFFB3261E)) to { vm.openNotificationListenerSettings() }
-            )
-            badges.forEach { (info, act) ->
-                val (lbl, bg, fg) = info
-                Surface(modifier = Modifier.weight(1f).clip(RoundedCornerShape(999.dp)).clickable(onClick = act), shape = RoundedCornerShape(999.dp), color = bg) {
-                    Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                        Text(lbl, fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = fg)
-                    }
-                }
-            }
-        }
-
+        SectionTitle("Phone status")
+        MinimalListCard(RideIcons.Bluetooth, title = "Bluetooth", subtitle = "",
+            trailingText = if (hw.bluetoothOn) "On" else "Off", onClick = vm::openBluetoothSettings)
+        MinimalListCard(RideIcons.LocationOn, title = "Location", subtitle = "",
+            trailingText = if (hw.locationOn) "On" else "Off", onClick = vm::openLocationSettings)
+        MinimalListCard(RideIcons.Notifications, title = "Notification access", subtitle = "",
+            trailingText = if (hw.notificationAccessGranted) "Allowed" else "Set up", onClick = vm::openNotificationListenerSettings)
+        SectionTitle("Emergency contacts")
         // Disconnected Offline-Capable Card
         Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.bento) {
             Row(
@@ -635,26 +650,26 @@ fun WarningsEmergencyScreen(
                     Text("Call Police / Emergency SOS", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Sri Lanka: 119 · India: 112", fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f))
                 }
-                Icon(Icons.Rounded.Call, contentDescription = "SOS", tint = Color.White)
+                Icon(RideIcons.Phone, contentDescription = "SOS", tint = Color.White)
             }
         }
 
         MinimalListCard(
-            icon = Icons.Rounded.Call,
+            icon = RideIcons.Phone,
             title = "Ambulance (Suwa Seriya)",
             subtitle = "Free emergency medical response",
             trailingText = settings.currency.ambulanceNumber,
             onClick = { vm.dialEmergency(settings.currency.ambulanceNumber) }
         )
         MinimalListCard(
-            icon = Icons.Rounded.Call,
+            icon = RideIcons.Phone,
             title = "Bajaj Roadside Assistance",
             subtitle = "24×7 breakdown & towing support",
             trailingText = settings.currency.rsaNumber,
             onClick = { vm.dialEmergency(settings.currency.rsaNumber) }
         )
         MinimalListCard(
-            icon = Icons.Rounded.LocationOn,
+            icon = RideIcons.LocationOn,
             title = "Share Live GPS Location",
             subtitle = "Send coordinates via WhatsApp / SMS",
             trailingText = "Share",

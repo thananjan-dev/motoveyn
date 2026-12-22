@@ -15,8 +15,8 @@ android {
         // The APK with signing history uses v3, available since Android 9.
         minSdk = if (providers.gradleProperty("withSigningHistory").isPresent) 28 else 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.2.3"
+        versionCode = 10
+        versionName = "1.3.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -61,7 +61,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("androidx.datastore:datastore-preferences:1.3.0")

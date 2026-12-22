@@ -34,6 +34,10 @@ object OtcPacketBuilder {
     private const val MAX_NAME_LEN = 32
     private const val MAX_PHONE_LEN = 18
 
+    // Round to the closest representable fill level on each display.
+    private fun batteryBars(percent: Int, segments: Int): Int =
+        (percent.coerceIn(0, 100) * segments + 50) / 100
+
     private val heartbeatCounter = AtomicInteger(0)
 
     private fun nextHeartbeat(): Byte = (heartbeatCounter.incrementAndGet() and 0xFF).toByte()
@@ -178,12 +182,7 @@ object OtcPacketBuilder {
         buf[0] = ((volumeLevel.coerceIn(0, 15) and 0x0F) or 0xC0).toByte()
 
         // [1] Battery coarse bars 0..3 (bits 4-5) | Call state (bits 0-3)
-        val batBars = when {
-            phoneBatteryPct >= 75 -> 3
-            phoneBatteryPct >= 50 -> 2
-            phoneBatteryPct >= 25 -> 1
-            else -> 0
-        }
+        val batBars = batteryBars(phoneBatteryPct, 3)
         buf[1] = (((batBars and 0x03) shl 4) or (callState.value and 0x0F)).toByte()
 
         // [2] Signal bars 0..7 (bits 0-2)
@@ -245,13 +244,7 @@ object OtcPacketBuilder {
 
         buf[0] = ((volumeLevel.coerceIn(0, 15) and 0x0F) or 0xC0).toByte()
 
-        val batBars = when {
-            phoneBatteryPct >= 80 -> 4
-            phoneBatteryPct >= 60 -> 3
-            phoneBatteryPct >= 40 -> 2
-            phoneBatteryPct >= 20 -> 1
-            else -> 0
-        }
+        val batBars = batteryBars(phoneBatteryPct, 4)
         buf[1] = (((batBars and 0x07) shl 3) or (callState.value and 0x0F)).toByte()
         buf[2] = (signalBars.coerceIn(0, 7) and 0x07).toByte()
         buf[3] = if (callState == CallState.ACTIVE_CALL) 1 else 0
@@ -285,7 +278,7 @@ object OtcPacketBuilder {
     fun buildAlertPacket(sender: String, alertType: AlertType): ByteArray {
         val buf = ByteArray(ALERT_PACKET_SIZE)
         buf[0] = alertType.value
-        val clean = sanitizeAscii(sender, MAX_NAME_LEN)
+        val clean = sanitizeAscii(sender, MAX_NAME_LEN).ifBlank { if (alertType == AlertType.WHATSAPP) "Message" else "SMS" }
         val bytes = clean.toByteArray(StandardCharsets.UTF_8)
         val len = bytes.size.coerceAtMost(MAX_NAME_LEN)
         buf[1] = len.toByte()
@@ -306,7 +299,7 @@ object OtcPacketBuilder {
     fun buildAlertLegacyPacket(sender: String, alertType: AlertType): ByteArray {
         val buf = ByteArray(40)
         buf[0] = alertType.value
-        val clean = sanitizeAscii(sender, MAX_NAME_LEN)
+        val clean = sanitizeAscii(sender, MAX_NAME_LEN).ifBlank { if (alertType == AlertType.WHATSAPP) "Message" else "SMS" }
         val bytes = clean.toByteArray(StandardCharsets.UTF_8)
         val len = bytes.size.coerceAtMost(MAX_NAME_LEN)
         buf[1] = len.toByte()

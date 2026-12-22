@@ -7,6 +7,7 @@ import com.motoveyn.app.model.ClusterMode
 import com.motoveyn.app.model.CurrencyOption
 import com.motoveyn.app.model.FuelEntry
 import com.motoveyn.app.model.NavProvider
+import com.motoveyn.app.model.NavigationShortcut
 import com.motoveyn.app.model.ParkingPin
 import com.motoveyn.app.model.RecentDestination
 import com.motoveyn.app.model.RepairTask
@@ -28,6 +29,15 @@ class MotoveynRepository(context: Context) {
     private val ownProvider = "${context.packageName}.fileprovider"
 
     private val prefs = context.getSharedPreferences("motoveyn_store_v1", Context.MODE_PRIVATE)
+
+    fun shortcutAddress(shortcut: NavigationShortcut): String =
+        prefs.getString("shortcut_${shortcut.name}", null).orEmpty()
+
+    fun saveShortcut(shortcut: NavigationShortcut, address: String) {
+        val value = address.trim()
+        require(NavigationShortcut.fromQuery(value) == null)
+        prefs.edit { putString("shortcut_${shortcut.name}", value.ifBlank { null }) }
+    }
 
     fun loadSettings(): AppSettingsState {
         return AppSettingsState(

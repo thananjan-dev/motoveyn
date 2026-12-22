@@ -36,6 +36,7 @@ import com.motoveyn.app.model.FuelSortMode
 import com.motoveyn.app.model.Maneuver
 import com.motoveyn.app.model.MediaState
 import com.motoveyn.app.model.NavProvider
+import com.motoveyn.app.model.NavigationShortcut
 import com.motoveyn.app.model.NavigationState
 import com.motoveyn.app.model.PacketLogEntry
 import com.motoveyn.app.model.ParkingPin
@@ -583,11 +584,25 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     fun skipPrevTrack() = mediaController.skipPrevious()
 
     // --- Real External Navigation Intents + Persisted History ---
+    fun shortcutAddress(shortcut: NavigationShortcut) = repo.shortcutAddress(shortcut)
+
+    fun saveShortcut(shortcut: NavigationShortcut, address: String) = repo.saveShortcut(shortcut, address)
+
+    fun openGoogleMaps() {
+        val app = getApplication<Application>()
+        val launch = app.packageManager.getLaunchIntentForPackage(NavProvider.GOOGLE_MAPS.packageName)
+        if (launch == null || runCatching { app.startActivity(launch) }.isFailure) {
+            postBanner("Unable to open Google Maps")
+        }
+    }
+
     fun launchExternalNavigation(query: String) {
-        val q = query.trim()
+        val shortcut = NavigationShortcut.fromQuery(query)
+        val q = shortcut?.let { shortcutAddress(it) } ?: query.trim()
         if (q.isBlank()) return
-        val dest = RecentDestination(UUID.randomUUID().toString(), q, "Opened in ${_settings.value.navProvider.label}")
-        val updatedRecents = (listOf(dest) + _recentDestinations.value.filterNot { it.name.equals(q, true) }).take(10)
+        val historyLabel = shortcut?.label ?: q
+        val dest = RecentDestination(UUID.randomUUID().toString(), historyLabel, "Opened in ${_settings.value.navProvider.label}")
+        val updatedRecents = (listOf(dest) + _recentDestinations.value.filterNot { it.name.equals(historyLabel, true) }).take(10)
         _recentDestinations.value = updatedRecents
         repo.saveRecentDestinations(updatedRecents)
 

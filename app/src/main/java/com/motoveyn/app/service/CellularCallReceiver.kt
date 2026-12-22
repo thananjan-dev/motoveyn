@@ -8,6 +8,7 @@ import android.provider.ContactsContract
 import android.telephony.TelephonyManager
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
+import com.motoveyn.app.model.CallSource
 import com.motoveyn.app.protocol.CallState
 
 /**
@@ -29,9 +30,9 @@ class CellularCallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
         val settings = MotoveynRepository(context).loadSettings()
-        if (!settings.cellularCallerIdEnabled) return
 
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+        if (!settings.cellularCallerIdEnabled && state != TelephonyManager.EXTRA_STATE_IDLE) return
         @Suppress("DEPRECATION")
         val rawNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)?.trim().orEmpty()
         val ble = MotoveynBleManager.getInstance(context)
@@ -69,6 +70,7 @@ class CellularCallReceiver : BroadcastReceiver() {
             }
 
             TelephonyManager.EXTRA_STATE_IDLE -> {
+                if (lastState == TelephonyManager.EXTRA_STATE_IDLE) return
                 val wasRinging = lastState == TelephonyManager.EXTRA_STATE_RINGING
                 val missedName = lastCallerName
                 val missedNumber = lastCallerNumber
@@ -76,6 +78,7 @@ class CellularCallReceiver : BroadcastReceiver() {
                 lastCallerName = ""
                 lastCallerNumber = ""
 
+                if (MotoveynNotificationListener.liveCall.value.source == CallSource.WHATSAPP) return
                 MotoveynNotificationListener.updateCellularCall(
                     isRinging = false,
                     isActive = false,
@@ -84,8 +87,8 @@ class CellularCallReceiver : BroadcastReceiver() {
                 )
                 ble.sendCallToCluster(CallState.NO_CALL, null, isWhatsApp = false)
 
-                if (wasRinging && (missedName.isNotBlank() || missedNumber.isNotBlank())) {
-                    ble.sendMissedCall(missedName, missedNumber)
+                if (wasRinging && settings.cellularCallerIdEnabled) {
+                    ble.sendMissedCall(if (missedNumber.isBlank()) "Missed Call" else missedName, missedNumber)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.motoveyn.app.ui.screens
 
+import com.motoveyn.app.ui.components.RideIcons
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,9 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,9 +89,9 @@ fun OwnerManualScreen(onBack: () -> Unit) {
         failed = bitmap == null
     }
     WarmScreenShell(
-        greetTop = "Owner’s", greetSub = "manual",
-        topIcon1 = Icons.AutoMirrored.Rounded.ArrowBack, topIcon1Desc = "Back", onTopIcon1 = onBack,
-        topIcon2 = Icons.Rounded.OpenInBrowser, topIcon2Desc = "Open original PDF on DPMC’s site",
+        title = "Owner’s manual",
+        topIcon1 = RideIcons.ArrowBack, topIcon1Desc = "Back", onTopIcon1 = onBack,
+        topIcon2 = RideIcons.OpenInBrowser, topIcon2Desc = "Open original PDF on DPMC’s site",
         onTopIcon2 = { openSource(SOURCE) }
     ) {
         Text("NS200 BS6 · Dual-channel ABS", color = colors.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)

@@ -10,6 +10,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -234,197 +237,68 @@ fun MotoveynBrandLogo(
 }
 
 /**
- * Shared Warm Minimalist / OLED Dark OPPO F19 screen shell:
- * Editorial two-line greeting + 2 circular top icon buttons + 28dp rising sheet with 300ms animation.
+ * Fixed toolbar above each scrollable screen.
  */
 @Composable
 fun WarmScreenShell(
-    greetTop: String,
-    greetSub: String,
-    topIcon1: ImageVector,
-    topIcon1Desc: String,
-    onTopIcon1: () -> Unit,
-    topIcon2: ImageVector,
-    topIcon2Desc: String,
-    onTopIcon2: () -> Unit,
+    title: String,
+    root: Boolean = false,
+    topIcon1: ImageVector? = null,
+    topIcon1Desc: String = "",
+    onTopIcon1: () -> Unit = {},
+    topIcon2: ImageVector? = null,
+    topIcon2Desc: String = "",
+    onTopIcon2: () -> Unit = {},
+    headerStatus: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalMotoveynColors.current
-    val sheetAnim = remember { Animatable(0f) }
-    LaunchedEffect(greetTop, greetSub) {
-        sheetAnim.snapTo(0f)
-        sheetAnim.animateTo(1f, tween(280, easing = EaseOutSnappy))
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .statusBarsPadding()
-    ) {
-        // Editorial Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = greetTop,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.inkPrimary,
-                    lineHeight = 29.sp
-                )
-                Text(
-                    text = greetSub,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = colors.inkMuted,
-                    lineHeight = 27.sp
-                )
+    Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 62.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (!root && topIcon1 != null) {
+                IconButton(onClick = onTopIcon1) { Icon(topIcon1, topIcon1Desc, tint = colors.inkPrimary) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .shadow(if (colors.isDark) 0.dp else 4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.08f))
-                        .clip(CircleShape)
-                        .background(if (colors.isDark) colors.card else Color.White)
-                        .border(if (colors.isDark) 1.dp else 0.dp, colors.strokeSubtle, CircleShape)
-                        .clickable(onClick = onTopIcon1),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(topIcon1, contentDescription = topIcon1Desc, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(if (colors.isDark) colors.accent else colors.inkPrimary)
-                        .clickable(onClick = onTopIcon2),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        topIcon2,
-                        contentDescription = topIcon2Desc,
-                        tint = if (colors.isDark) colors.onAccent else colors.onInkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+            Text(title, modifier = Modifier.weight(1f).padding(start = if (root) 7.dp else 0.dp),
+                color = colors.inkPrimary, fontSize = if (root) 27.sp else 22.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.6).sp)
+            headerStatus?.invoke()
+            if (root && topIcon1 != null) {
+                IconButton(onClick = onTopIcon1) { Icon(topIcon1, topIcon1Desc, tint = colors.inkPrimary) }
+            }
+            if (topIcon2 != null) {
+                IconButton(onClick = onTopIcon2) {
+                    Box(Modifier.size(42.dp).background(colors.accentContainer, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(topIcon2, topIcon2Desc, tint = colors.onAccentContainer)
+                    }
                 }
             }
         }
-
-        // Rising White / OLED Rounded Sheet (28dp top corners)
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = (1f - sheetAnim.value) * 22f
-                    alpha = 0.4f + 0.6f * sheetAnim.value
-                },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = colors.sheet
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content
-            )
+        val scroll = rememberScrollState()
+        val reselect = LocalTabReselection.current
+        val initialSelection = remember { reselect }
+        LaunchedEffect(reselect) {
+            if (root && reselect != initialSelection) scroll.animateScrollTo(0)
         }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)
+            .padding(horizontal = 19.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
 @Composable
-fun CircularRingGauge(
-    progress: Float,
-    useAccent: Boolean,
-    size: Dp = 40.dp
-) {
-    val colors = LocalMotoveynColors.current
-    val animProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(480, easing = EaseOutSnappy),
-        label = "ring"
-    )
-    val arcColor = if (useAccent) colors.accent else colors.inkPrimary
-    val trackColor = colors.ringTrack
-
-    Canvas(modifier = Modifier.size(size)) {
-        val strokePx = 5.5.dp.toPx()
-        val inset = strokePx / 2f
-        val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
-        drawArc(
-            color = trackColor,
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = strokePx)
-        )
-        drawArc(
-            color = arcColor,
-            startAngle = -90f,
-            sweepAngle = 360f * animProgress,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-        )
-    }
+fun SectionTitle(text: String) {
+    Text(text, color = LocalMotoveynColors.current.inkPrimary, fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable
-fun BentoMetricTile(
-    titleLine1: String,
-    titleLine2: String,
-    valueText: String,
-    subtitle: String,
-    ringProgress: Float,
-    useAccentRing: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
-) {
+fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
     val colors = LocalMotoveynColors.current
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(20.dp),
-        color = colors.bento
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column {
-                    Text(titleLine1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary, lineHeight = 16.sp)
-                    Text(titleLine2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary, lineHeight = 16.sp)
-                }
-                CircularRingGauge(progress = ringProgress, useAccent = useAccentRing, size = 38.dp)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = valueText,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = colors.inkPrimary,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-                Text(subtitle, fontSize = 11.sp, color = colors.inkSecondary)
-            }
-        }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = colors.inkSecondary, fontSize = 13.sp)
+        Text(value, color = colors.inkPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -464,6 +338,10 @@ fun AccentPill(
     }
 }
 
+private fun Modifier.rowDivider(color: Color) = drawBehind {
+    drawLine(color, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+}
+
 @Composable
 fun MinimalListCard(
     icon: ImageVector? = null,
@@ -475,53 +353,17 @@ fun MinimalListCard(
     onClick: (() -> Unit)? = null
 ) {
     val colors = LocalMotoveynColors.current
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(18.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.strokeSubtle)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (icon != null || iconText != null) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.bento),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (icon != null) {
-                        Icon(icon, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(19.dp))
-                    } else if (iconText != null) {
-                        Text(iconText, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                    }
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                Text(subtitle, fontSize = 11.sp, color = colors.inkSecondary)
-            }
-            if (trailingText != null) {
-                Surface(shape = RoundedCornerShape(999.dp), color = colors.bento) {
-                    Text(
-                        text = trailingText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.inkPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            } else if (trailingIcon != null) {
-                Icon(trailingIcon, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(18.dp))
-            }
+    Row(Modifier.fillMaxWidth().rowDivider(colors.strokeSubtle).then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
+        .heightIn(min = 48.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (icon != null) Icon(icon, null, tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
+        else if (iconText != null) Text(iconText, color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+            if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = colors.inkSecondary)
         }
+        if (trailingText != null) Text(trailingText, fontSize = 13.sp, color = colors.accent, fontWeight = FontWeight.Medium)
+        else if (trailingIcon != null) Icon(trailingIcon, null, tint = colors.inkSecondary, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -533,90 +375,29 @@ fun MotoveynToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val colors = LocalMotoveynColors.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = colors.card,
-        border = BorderStroke(1.dp, colors.strokeSubtle)
-    ) {
+    Box {
         Row(
-            modifier = Modifier
+            modifier = Modifier.fillMaxWidth().rowDivider(colors.strokeSubtle)
                 .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .heightIn(min = 49.dp).padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
-                Text(subtitle, fontSize = 12.sp, color = colors.inkSecondary)
+                if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = colors.inkSecondary)
             }
             Switch(
                 checked = checked,
                 onCheckedChange = null,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = colors.onAccent,
-                    checkedTrackColor = colors.accent,
+                    checkedThumbColor = colors.onAction,
+                    checkedTrackColor = colors.action,
                     uncheckedThumbColor = colors.inkSecondary,
                     uncheckedTrackColor = colors.strokeSubtle,
                     uncheckedBorderColor = colors.inkMuted
                 )
             )
-        }
-    }
-}
-
-@Composable
-fun MotoveynBottomBar(
-    currentRoute: String,
-    onSelect: (String) -> Unit
-) {
-    val colors = LocalMotoveynColors.current
-    val items = listOf(
-        "home" to "Home",
-        "fuel" to "Fuel",
-        "garage" to "Garage",
-        "settings" to "Settings"
-    )
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = if (colors.isDark) Color.Black else Color.White,
-        border = BorderStroke(0.8.dp, colors.strokeSubtle)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .selectableGroup()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            items.forEach { (route, label) ->
-                val active = currentRoute == route
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .selectable(active, role = Role.Tab) { onSelect(route) }
-                        .heightIn(min = 48.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .alpha(if (active) 1f else 0f)
-                            .clip(CircleShape)
-                            .background(colors.accent)
-                    )
-                    Text(
-                        text = label,
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) colors.inkPrimary else colors.inkMuted
-                    )
-                }
-            }
         }
     }
 }

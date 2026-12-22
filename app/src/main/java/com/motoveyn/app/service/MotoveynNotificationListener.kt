@@ -84,13 +84,21 @@ class MotoveynNotificationListener : NotificationListenerService() {
         }
 
         fun simulateCall(callerName: String, source: CallSource, ble: MotoveynBleManager) {
-            _liveCall.value = ActiveCallState(
+            if (_liveCall.value.hasCall) return
+            val simulated = ActiveCallState(
                 isRinging = true,
                 isActive = false,
                 callerName = callerName,
                 source = source
             )
+            _liveCall.value = simulated
             ble.sendCallToCluster(CallState.INCOMING_CALL, callerName, source == CallSource.WHATSAPP)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (_liveCall.value === simulated) {
+                    _liveCall.value = ActiveCallState()
+                    ble.sendCallToCluster(CallState.NO_CALL, null, source == CallSource.WHATSAPP)
+                }
+            }, 8000L)
         }
 
         fun answerLiveCall(ble: MotoveynBleManager) {
@@ -116,6 +124,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mapsIcons by lazy { MapsIcons(applicationContext) }
+    private var whatsappCallKey: String? = null
     private var activeKey: String? = null
     private var pending: Job? = null
 
@@ -137,6 +146,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         pending?.cancel()
+        whatsappCallKey?.let { clearWhatsAppCall(it, MotoveynBleManager.getInstance(applicationContext)) }
         _listenerConnected.value = false
         MotoveynBleManager.getInstance(applicationContext)
             .logDiagnostic("NOTIF", "NOTIFICATION LISTENER DISCONNECTED", true)
@@ -155,7 +165,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
                 pending?.cancel()
                 pending = scope.launch { handleNavigationNotification(pkg, notif, extras, ble) }
             }
-            pkg == WHATSAPP_PKG || pkg == WHATSAPP_BIZ_PKG -> handleWhatsAppNotification(notif, extras, ble)
+            pkg == WHATSAPP_PKG || pkg == WHATSAPP_BIZ_PKG -> handleWhatsAppNotification(sbn.key, notif, extras, ble)
             pkg == TELEGRAM_PKG || pkg == TELEGRAM_WEB_PKG -> handleChatAlert(notif, extras, ble, isSms = false, isTelegram = true)
             pkg in SMS_PKGS -> handleChatAlert(notif, extras, ble, isSms = true, isTelegram = false)
         }
@@ -176,10 +186,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
             }
 
             WHATSAPP_PKG, WHATSAPP_BIZ_PKG -> {
-                if (_liveCall.value.source == CallSource.WHATSAPP && (_liveCall.value.isRinging || _liveCall.value.isActive)) {
-                    _liveCall.value = _liveCall.value.copy(isRinging = false, isActive = false)
-                    ble.sendCallToCluster(CallState.NO_CALL, null, true)
-                }
+                clearWhatsAppCall(sbn.key, ble)
             }
         }
     }
@@ -224,6 +231,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
         // 2. Total remaining distance in metres
         var totalMeters = parseDistanceMeters(subText)
         if (totalMeters < 0) totalMeters = parseDistanceMeters(secondaryInfo)
+        val remainingMeters = totalMeters
         if (totalMeters < 0) {
             val progressMax = runCatching { extras.getInt(Notification.EXTRA_PROGRESS_MAX, -1) }.getOrDefault(-1)
             if (progressMax > 1000) totalMeters = progressMax
@@ -236,11 +244,11 @@ class MotoveynNotificationListener : NotificationListenerService() {
         val icon = if (pkg == GMAPS_PKG) withContext(Dispatchers.Default) {
             mapsIcons.recognize(notif.getLargeIcon()) ?: mapsIcons.recognize(notif.smallIcon)
         } else null
-        val maneuver = icon ?: instruction ?: Maneuver.UNKNOWN
+        val maneuver = Direction.select(icon, instruction, remainingMeters)
         val source = when {
-            icon != null -> "icon"
-            instruction != null -> "text"
-            else -> "unknown"
+            maneuver == Maneuver.UNKNOWN -> "unknown"
+            maneuver == instruction -> "text"
+            else -> "icon"
         }
         val roundaboutExit = if (maneuver == Maneuver.ROUNDABOUT_LEFT || maneuver == Maneuver.ROUNDABOUT_RIGHT) {
             parseRoundaboutExit(combined)
@@ -277,7 +285,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
 
         val locked = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
         ble.logDiagnostic("MAPS", "$provider source=$source icon=$icon text=$instruction " +
-            "selected=$maneuver step=${stepMeters}m exit=$roundaboutExit locked=$locked")
+            "selected=$maneuver step=${if (hasStep) stepMeters else -1}m remaining=${remainingMeters}m exit=$roundaboutExit locked=$locked")
 
         ble.sendTurnByTurn(
             maneuver = maneuver,
@@ -293,25 +301,38 @@ class MotoveynNotificationListener : NotificationListenerService() {
         )
     }
 
+    private fun clearWhatsAppCall(key: String, ble: MotoveynBleManager) {
+        if (whatsappCallKey != key) return
+        whatsappCallKey = null
+        if (_liveCall.value.source != CallSource.WHATSAPP) return
+        _liveCall.value = ActiveCallState()
+        ble.sendCallToCluster(CallState.NO_CALL, null, true)
+    }
+
     private fun handleWhatsAppNotification(
+        key: String,
         notif: Notification,
         extras: Bundle,
         ble: MotoveynBleManager
     ) {
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
-            ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
-            ?: ""
+        val title = sequenceOf(Notification.EXTRA_TITLE, Notification.EXTRA_CONVERSATION_TITLE)
+            .mapNotNull { extras.getCharSequence(it)?.toString()?.trim() }
+            .firstOrNull { it.isNotBlank() }.orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-
-        val isCall = notif.category == Notification.CATEGORY_CALL ||
-            text.contains("voice call", true) ||
-            text.contains("video call", true) ||
-            text.contains("incoming", true)
-
         val settings = MotoveynRepository(applicationContext).loadSettings()
-
-        if (isCall && title.isNotBlank()) {
+        val kind = WhatsAppEvent.classify(notif.category, title, text)
+        if (kind == WhatsAppEvent.MISSED || kind == WhatsAppEvent.ENDED) {
+            if (notif.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+            if (whatsappCallKey == key || title == _liveCall.value.callerName) {
+                whatsappCallKey?.let { clearWhatsAppCall(it, ble) }
+            }
             if (!settings.whatsappCallsEnabled) return
+            if (kind == WhatsAppEvent.MISSED) ble.sendMissedCall(title.ifBlank { "WhatsApp" }, "")
+            return
+        }
+        if (kind == WhatsAppEvent.CALL) {
+            if (!settings.whatsappCallsEnabled) return
+            whatsappCallKey = key
             var answerPi: PendingIntent? = null
             var declinePi: PendingIntent? = null
             notif.actions?.forEach { action ->
@@ -321,7 +342,8 @@ class MotoveynNotificationListener : NotificationListenerService() {
                     actLabel.contains("decline") || actLabel.contains("reject") || actLabel.contains("hang") -> declinePi = action.actionIntent
                 }
             }
-            val ongoing = text.contains("ongoing", true)
+            val ongoing = text.contains("ongoing", true) || text.contains("in progress", true) ||
+                (answerPi == null && notif.actions?.any { it.title?.toString()?.contains("hang", true) == true } == true)
             _liveCall.value = ActiveCallState(
                 isRinging = !ongoing,
                 isActive = ongoing,
@@ -335,18 +357,22 @@ class MotoveynNotificationListener : NotificationListenerService() {
                 title,
                 isWhatsApp = true
             )
-        } else if (
-            settings.whatsappAlertsEnabled &&
-            !(settings.quietRideMode && _liveNav.value.isActive) &&
-            (notif.flags and Notification.FLAG_ONGOING_EVENT) == 0 &&
-            title.isNotBlank() &&
-            !title.equals("WhatsApp", true) &&
-            !title.contains("Checking for new messages", true) &&
-            !title.contains("messages from", true) &&
-            !title.contains("WhatsApp Web", true)
-        ) {
-            ble.sendMessageAlert(title, AlertType.WHATSAPP)
+            return
         }
+        clearWhatsAppCall(key, ble)
+        val isMessage = notif.category == Notification.CATEGORY_MESSAGE || extras.containsKey(Notification.EXTRA_MESSAGES)
+        val skip = when {
+            !settings.whatsappAlertsEnabled -> "disabled"
+            settings.quietRideMode && _liveNav.value.isActive -> "quiet ride"
+            notif.flags and Notification.FLAG_GROUP_SUMMARY != 0 -> "summary"
+            !isMessage && notif.flags and Notification.FLAG_ONGOING_EVENT != 0 -> "ongoing"
+            !isMessage && (title.isBlank() || title.equals("WhatsApp", true) ||
+                title.contains("Checking for new messages", true) || title.contains("messages from", true) ||
+                title.contains("WhatsApp Web", true)) -> "service"
+            else -> null
+        }
+        if (skip == null) ble.sendMessageAlert(title.ifBlank { "WhatsApp" }, AlertType.WHATSAPP)
+        else ble.logDiagnostic("NOTIF", "WhatsApp skipped ($skip)")
     }
 
     private fun handleChatAlert(

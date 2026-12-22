@@ -38,6 +38,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.motoveyn.app.ui.components.EaseOutSnappy
 import com.motoveyn.app.ui.components.MotoveynBottomBar
+import com.motoveyn.app.ui.components.LocalTabReselection
+import androidx.compose.runtime.CompositionLocalProvider
 import com.motoveyn.app.ui.components.MotoveynBrandLogo
 import com.motoveyn.app.ui.screens.BackupPrivacyScreen
 import com.motoveyn.app.ui.screens.BleScannerScreen
@@ -111,10 +113,19 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
         }
     }
 
+    var reselection by remember { mutableStateOf(0) }
+    var pickingRoute by remember { mutableStateOf(false) }
+    if (pickingRoute) {
+        com.motoveyn.app.ui.components.RoutePicker(vm, dismiss = { pickingRoute = false }) {
+            pickingRoute = false
+            navController.navigate("navhub") { launchSingleTop = true }
+        }
+    }
+
     val activeBottomTab = when (currentRoute) {
         "home", "call", "navhub", "scanner" -> "home"
         "fuel", "logrefuel" -> "fuel"
-        "garage", "manual", "bike_setup", "vault", "repairs", "emergency", "service_log", "service_new/{type}", "service_edit/{id}" -> "garage"
+        "garage", "history", "rides", "manual", "bike_setup", "vault", "repairs", "emergency", "service_log", "service_new/{type}", "service_edit/{id}" -> "garage"
         else -> "settings"
     }
 
@@ -124,8 +135,14 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
             bottomBar = {
                 MotoveynBottomBar(
                     currentRoute = activeBottomTab,
+                    onNavigate = { pickingRoute = true },
+                    onShortcut = { route -> navController.navigate(route) { launchSingleTop = true } },
                     onSelect = { tab ->
-                        if (currentRoute != tab) {
+                        if (currentRoute == tab) {
+                            reselection++
+                        } else if (activeBottomTab == tab && navController.popBackStack(tab, false)) {
+                            // A second tap returns to the tab root without restoring its detail screen.
+                        } else {
                             navController.navigate(tab) {
                                 popUpTo("home") { saveState = true }
                                 launchSingleTop = true
@@ -136,101 +153,108 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
                 )
             }
         ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = "home",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding()),
-                enterTransition = { fadeIn(tween(240, easing = EaseOutSnappy)) },
-                exitTransition = { fadeOut(tween(180)) }
-            ) {
-                composable("home") {
-                    HomeScreen(vm = vm, onNavigate = { navController.navigate(it) })
-                }
-                composable(
-                    route = "call",
-                    enterTransition = { slideInVertically(tween(280, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) },
-                    exitTransition = { slideOutVertically(tween(200)) { it / 3 } + fadeOut(tween(180)) }
+            CompositionLocalProvider(LocalTabReselection provides reselection) {
+                NavHost(
+                    navController = navController,
+                    startDestination = "home",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = innerPadding.calculateBottomPadding()),
+                    enterTransition = { fadeIn(tween(240, easing = EaseOutSnappy)) },
+                    exitTransition = { fadeOut(tween(180)) }
                 ) {
-                    CallBridgeScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable("navhub") {
-                    NavigationHubScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable(
-                    route = "scanner",
-                    enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
-                ) {
-                    BleScannerScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable("fuel") {
-                    FuelScreen(vm = vm, onNavigate = { navController.navigate(it) })
-                }
-                composable(
-                    route = "logrefuel",
-                    enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
-                ) {
-                    LogRefuelScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable("manual") {
-                    OwnerManualScreen { navController.popBackStack() }
-                }
-                composable("bike_setup") {
-                    BikeSetupScreen(vm, firstRun = false, onClose = { navController.popBackStack() })
-                }
-                composable("garage") {
-                    GarageScreen(vm = vm, onNavigate = { navController.navigate(it) })
-                }
-                composable("vault") {
-                    DocumentVaultScreen(
-                        vm = vm,
-                        onNavigate = { navController.navigate(it) },
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-                composable("repairs") {
-                    RepairChecklistScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable(
-                    route = "service_log",
-                    enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
-                ) {
-                    ServiceLogScreen(vm, onEdit = { navController.navigate("service_edit/$it") }, onBack = { navController.popBackStack() })
-                }
-                composable("service_new/{type}") { entry ->
-                    ServiceLogScreen(vm, initialType = entry.arguments?.getString("type"),
-                        onEdit = { navController.navigate("service_edit/$it") }, onBack = { navController.popBackStack() })
-                }
-                composable("service_edit/{id}") { entry ->
-                    ServiceLogScreen(vm, editId = entry.arguments?.getString("id"), onBack = { navController.popBackStack() })
-                }
-                composable("settings") {
-                    SettingsScreen(
-                        vm = vm,
-                        onNavigate = { navController.navigate(it) },
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-                composable("onboarding") {
-                    OnboardingScreen(
-                        vm = vm,
-                        onNavigate = { navController.navigate(it) },
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-                composable("backup") {
-                    BackupPrivacyScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable("diagnostics") {
-                    DiagnosticsScreen(vm = vm, onBack = { navController.popBackStack() })
-                }
-                composable("emergency") {
-                    WarningsEmergencyScreen(
-                        vm = vm,
-                        onNavigate = { navController.navigate(it) },
-                        onBack = { navController.popBackStack() }
-                    )
+                    composable("home") {
+                        HomeScreen(vm = vm, onNavigate = { navController.navigate(it) })
+                    }
+                    composable(
+                        route = "call",
+                        enterTransition = { slideInVertically(tween(280, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) },
+                        exitTransition = { slideOutVertically(tween(200)) { it / 3 } + fadeOut(tween(180)) }
+                    ) {
+                        CallBridgeScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable("navhub") {
+                        NavigationHubScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable(
+                        route = "scanner",
+                        enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
+                    ) {
+                        BleScannerScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable("fuel") {
+                        FuelScreen(vm = vm, onNavigate = { navController.navigate(it) })
+                    }
+                    composable(
+                        route = "logrefuel",
+                        enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
+                    ) {
+                        LogRefuelScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable("manual") {
+                        OwnerManualScreen { navController.popBackStack() }
+                    }
+                    composable("bike_setup") {
+                        BikeSetupScreen(vm, firstRun = false, onClose = { navController.popBackStack() })
+                    }
+                    composable("history") {
+                        com.motoveyn.app.ui.screens.ServiceHistoryScreen(vm, { navController.navigate(it) }) { navController.popBackStack() }
+                    }
+                    composable("rides") {
+                        com.motoveyn.app.ui.screens.RideHistoryScreen(vm) { navController.popBackStack() }
+                    }
+                    composable("alerts") {
+                        com.motoveyn.app.ui.screens.AlertSettingsScreen(vm) { navController.popBackStack() }
+                    }
+                    composable("garage") {
+                        GarageScreen(vm = vm, onNavigate = { navController.navigate(it) })
+                    }
+                    composable("vault") {
+                        DocumentVaultScreen(
+                            vm = vm,
+                            onNavigate = { navController.navigate(it) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("repairs") {
+                        RepairChecklistScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable(
+                        route = "service_log",
+                        enterTransition = { slideInVertically(tween(260, easing = EaseOutSnappy)) { it / 3 } + fadeIn(tween(220)) }
+                    ) {
+                        ServiceLogScreen(vm, onEdit = { navController.navigate("service_edit/$it") }, onBack = { navController.popBackStack() })
+                    }
+                    composable("service_new/{type}") { entry ->
+                        ServiceLogScreen(vm, initialType = entry.arguments?.getString("type"),
+                            onEdit = { navController.navigate("service_edit/$it") }, onBack = { navController.popBackStack() })
+                    }
+                    composable("service_edit/{id}") { entry ->
+                        ServiceLogScreen(vm, editId = entry.arguments?.getString("id"), onBack = { navController.popBackStack() })
+                    }
+                    composable("settings") {
+                        SettingsScreen(vm = vm, onNavigate = { navController.navigate(it) })
+                    }
+                    composable("onboarding") {
+                        OnboardingScreen(
+                            vm = vm,
+                            onNavigate = { navController.navigate(it) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("backup") {
+                        BackupPrivacyScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable("diagnostics") {
+                        DiagnosticsScreen(vm = vm, onBack = { navController.popBackStack() })
+                    }
+                    composable("emergency") {
+                        WarningsEmergencyScreen(
+                            vm = vm,
+                            onNavigate = { navController.navigate(it) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
                 }
             }
         }

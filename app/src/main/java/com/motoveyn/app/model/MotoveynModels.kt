@@ -57,6 +57,14 @@ enum class ClusterMode(val label: String, val subtitle: String) {
     COLOR_TFT("Color TFT", "NS400Z")
 }
 
+enum class NavigationShortcut(val label: String) {
+    HOME("Home"), WORK("Work");
+
+    companion object {
+        fun fromQuery(query: String) = entries.firstOrNull { it.label.equals(query.trim(), true) }
+    }
+}
+
 enum class NavProvider(val label: String, val packageName: String) {
     GOOGLE_MAPS("Google Maps", "com.google.android.apps.maps"),
     WAZE("Waze", "com.waze")

@@ -2,6 +2,30 @@
 
 All notable changes to **Motoveyn** are documented in this file.
 
+## [1.3.0] - 2026-12-22
+
+### Navigation and gestures
+
+- Swipe across the floating dock to switch tabs. Tap the selected tab to return to its main screen or scroll to the top.
+- Tap the centre arrow for Home, Work, nearby petrol stations and recent destinations. Hold Fuel to log a refuel or Garage to log a service.
+
+### Home, Fuel and Garage
+
+- Home puts the odometer, estimated range and next turn together. The bike has softer lighting in OLED mode.
+- Fuel groups mileage trends, running costs and recent refuels. Garage separates ride and service history. Tap a maintenance bar to open its service form.
+- Outline icons now share a consistent stroke. Dynamic color follows the Android palette across the dock, buttons, switches, progress bars and cards. Turn it off in Settings to restore orange.
+
+### Cluster and notifications
+
+- Updated turn selection and arrival detection to reduce premature destination alerts.
+- Corrected how the app sends phone battery levels to the cluster. Bluetooth status updates now give priority to calls and messages.
+- Improved handling of WhatsApp messages, ended calls and missed calls. Manage alerts under Settings → Calls & messages.
+
+### Updating
+
+- On Android 9 or newer, install `motoveyn-v1.3.0.apk`. On Android 8, use `motoveyn-v1.3.0-android8.apk`.
+- Install over your existing copy to keep your rides. If Android rejects the update, keep the installed app and back up your data before troubleshooting.
+
 ## [1.2.0] - 2026-12-17
 
 ### What's new

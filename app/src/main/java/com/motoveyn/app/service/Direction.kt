@@ -8,11 +8,20 @@ internal object Direction {
             """(left|right) (?:onto|at)\b|(?:continue |go |head )?straight(?: ahead)?\b|u[\s-]?turn\b|roundabout|rotary)\b"""
     )
 
+    fun select(icon: Maneuver?, text: Maneuver?, remainingMeters: Int): Maneuver {
+        // A destination pin can be the next step well before arrival.
+        if (text == Maneuver.DESTINATION_REACHED) {
+            return if (remainingMeters in 0..50) text else Maneuver.UNKNOWN
+        }
+        if (icon == Maneuver.ROUNDABOUT_LEFT || icon == Maneuver.ROUNDABOUT_RIGHT) return icon
+        return text ?: icon?.takeUnless { it == Maneuver.DESTINATION_REACHED } ?: Maneuver.UNKNOWN
+    }
+
     fun fromText(raw: String, meters: Int): Maneuver? {
         val text = raw.lowercase().replace('‑', '-').replace('–', '-').replace('\u00a0', ' ')
-        if (meters in 0..50 && Regex("""\b(arrived|you have arrived|your destination is|arrive at)\b""").containsMatchIn(text))
-            return Maneuver.DESTINATION_REACHED
         val match = instruction.find(text)
+        if (meters in 0..50 && match == null && Regex("""\b(arrived|your destination is)\b""").containsMatchIn(text))
+            return Maneuver.DESTINATION_REACHED
         if (match == null) return when (text.trim()) {
             "left", "←" -> Maneuver.TURN_LEFT
             "right", "→" -> Maneuver.TURN_RIGHT

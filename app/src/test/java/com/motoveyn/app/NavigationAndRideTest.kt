@@ -1,13 +1,64 @@
 package com.motoveyn.app
 
 import com.motoveyn.app.model.Maneuver
+import com.motoveyn.app.model.NavigationShortcut
+import com.motoveyn.app.protocol.AlertType
+import com.motoveyn.app.protocol.CallState
 import com.motoveyn.app.protocol.OtcPacketBuilder
+import com.motoveyn.app.service.WhatsAppEvent
 import com.motoveyn.app.service.Direction
 import com.motoveyn.app.tracking.RideProgress
 import org.junit.Assert.*
 import org.junit.Test
 
 class NavigationAndRideTest {
+    @Test fun shortcutsOnlyMatchStandaloneLabels() {
+        assertEquals(NavigationShortcut.HOME, NavigationShortcut.fromQuery(" home "))
+        assertEquals(NavigationShortcut.WORK, NavigationShortcut.fromQuery("WORK"))
+        assertNull(NavigationShortcut.fromQuery("14 Home Road"))
+        assertNull(NavigationShortcut.fromQuery("6.9271,79.8612"))
+    }
+
+    @Test fun phoneStatusUsesNearestBarAndClearsCaller() {
+        for ((pct, bars) in listOf(0 to 0, 20 to 1, 49 to 1, 50 to 2, 75 to 2, 85 to 3, 100 to 3)) {
+            val status = OtcPacketBuilder.buildGeneralPacketV2(pct, callState = CallState.NO_CALL,
+                callerDisplayName = "Old name", missedCallCount = 1)
+            assertEquals(bars shl 4, status[1].toInt())
+            assertEquals(0, status[18].toInt())
+            assertEquals(1, status[13].toInt())
+        }
+        val legacy = OtcPacketBuilder.buildGeneralPacketLegacy(75, callState = CallState.INCOMING_CALL)
+        assertEquals((3 shl 3) or 1, legacy[1].toInt())
+    }
+
+    @Test fun whatsappMessagesAndCompletedCallsDoNotRing() {
+        assertEquals(WhatsAppEvent.MESSAGE, WhatsAppEvent.classify("msg", "Sam", "Incoming video call"))
+        assertEquals(WhatsAppEvent.MESSAGE, WhatsAppEvent.classify(null, "Sam", "Incoming delivery"))
+        assertEquals(WhatsAppEvent.CALL, WhatsAppEvent.classify("call", "Sam", "Incoming voice call"))
+        assertEquals(WhatsAppEvent.ENDED, WhatsAppEvent.classify("call", "Sam", "Call ended"))
+        assertEquals(WhatsAppEvent.MISSED, WhatsAppEvent.classify(null, "Sam", "Missed video call"))
+        val alert = OtcPacketBuilder.buildAlertPacket("\u0d85", AlertType.WHATSAPP)
+        assertTrue(alert[1] > 0)
+    }
+
+    @Test fun upcomingDestinationsAreNotArrivals() {
+        assertNull(Direction.fromText("Arrive at Main Street", 20))
+        assertEquals(Maneuver.TURN_LEFT, Direction.fromText("Turn left, then arrive at Home", 30))
+        assertEquals(Maneuver.DESTINATION_REACHED, Direction.fromText("You have arrived", 0))
+        assertEquals(Maneuver.KEEP_LEFT, Direction.fromText("Keep to the left", 80))
+        assertEquals(Maneuver.TURN_RIGHT, Direction.fromResource("maneuver_off_ramp_normal_right"))
+    }
+
+    @Test fun iconAloneCannotAnnounceArrival() {
+        val destination = Maneuver.DESTINATION_REACHED
+        assertEquals(Maneuver.UNKNOWN, Direction.select(destination, null, -1))
+        assertEquals(Maneuver.UNKNOWN, Direction.select(destination, null, 0))
+        assertEquals(Maneuver.UNKNOWN, Direction.select(destination, destination, 2400))
+        assertEquals(destination, Direction.select(destination, destination, 10))
+        assertEquals(Maneuver.TURN_RIGHT, Direction.select(Maneuver.TURN_LEFT, Maneuver.TURN_RIGHT, 600))
+        assertEquals(Maneuver.ROUNDABOUT_LEFT, Direction.select(Maneuver.ROUNDABOUT_LEFT, Maneuver.ROUNDABOUT_RIGHT, 120))
+    }
+
     @Test fun readsMapsResources() {
         for ((key, expected) in mapOf(
             "turn_normal_left" to Maneuver.TURN_LEFT, "turn_normal_right" to Maneuver.TURN_RIGHT,

@@ -1,5 +1,6 @@
 package com.motoveyn.app.ui.screens
 
+import com.motoveyn.app.ui.components.RideIcons
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,10 +10,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,12 +60,11 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
     }
     Box(Modifier.imePadding()) {
         WarmScreenShell(
-            greetTop = "Bike",
-            greetSub = "setup",
-            topIcon1 = if (firstRun) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+            title = "Bike details",
+            topIcon1 = if (firstRun) RideIcons.Close else RideIcons.ArrowBack,
             topIcon1Desc = if (firstRun) "Skip setup" else "Back",
             onTopIcon1 = onClose,
-            topIcon2 = Icons.Rounded.Check,
+            topIcon2 = RideIcons.Check,
             topIcon2Desc = "Save bike details",
             onTopIcon2 = ::save
         ) {
@@ -98,11 +94,11 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
             if (error != null) Text(error, color = colors.inkPrimary, fontSize = 13.sp)
             Surface(
                 onClick = ::save, enabled = error == null, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp), color = if (error == null) colors.accent else colors.bento
+                shape = RoundedCornerShape(16.dp), color = if (error == null) colors.action else colors.bento
             ) {
                 Box(Modifier.padding(15.dp), contentAlignment = Alignment.Center) {
                     Text("Save bike details", fontWeight = FontWeight.Bold,
-                        color = if (error == null) colors.onAccent else colors.inkSecondary)
+                        color = if (error == null) colors.onAction else colors.inkSecondary)
                 }
             }
             if (firstRun) {
