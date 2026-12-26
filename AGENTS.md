@@ -38,6 +38,8 @@ Run `adb -s SERIAL install -r APK_PATH` with the selected serial and file. If An
 
 ## Handoff at v1.3.0
 
-Version 1.3.0 uses version code 10. [GitHub Actions](https://github.com/thananjan-dev/motoveyn/actions/runs/51070538790) rebuilt, signed and replaced the original manually uploaded APKs. The phone tested during development still had the earlier local build at handoff. The public downloads are the CI builds.
+On 2026-12-26, the rider’s Android 13 phone was updated in place via `adb install -r` from the local build to [Motoveyn v1.3.0](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.3.0) (version code 10), built and signed by [GitHub Actions](https://github.com/thananjan-dev/motoveyn/actions/runs/51070538790). No reinstall is needed when switching development PCs.
+
+Both builds use the same version code. The installed APK matched the published Android 9+ APK SHA-256 `73644ff87a8177cfcc0667791169c9b47f09db5eb77c5dd36719c6c394631cae`. After launch, the ride count, recorded distance, riding time, odometer, service record count and vault file count all matched the pre-update values. Read fresh totals from the phone before the next update.
 
 The 26 unit tests passed. UI and ride retention were checked on an Android 13 phone. Live bike checks remain open for battery indication, turn geometry, false arrivals, reconnects, WhatsApp messages, ended calls and missed calls. Verify Home and Work with saved addresses on the intended Maps account. Keep these separate from unit-test results.
