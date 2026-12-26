@@ -43,7 +43,7 @@
 
 **Already using Motoveyn?** Open the APK and choose **Update** to keep your ride history. If Android rejects the update, keep your installed copy and back up your data. Some early releases used different signing keys. Uninstalling removes local data.
 
-[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.3.0) Â· [Changelog](CHANGELOG.md)
+[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.3.0) · [Changelog](CHANGELOG.md)
 
 ### Using the new dock
 
@@ -54,7 +54,7 @@
 | Tap the centre arrow | Choose Home, Work, nearby petrol stations or recent destinations |
 | Hold Fuel or Garage | Log a refuel or service |
 
-In **Settings â†’ Appearance & region**, turn on **Dynamic color** on Android 12 or newer to match the dock, buttons, switches and cards to your phone's palette. Turn it off for Motoveyn orange. **OLED Dark Mode** keeps the background black with either palette.
+In **Settings → Appearance & region**, turn on **Dynamic color** on Android 12 or newer to match the dock, buttons, switches and cards to your phone's palette. Turn it off for Motoveyn orange. **OLED Dark Mode** keeps the background black with either palette.
 
 ## Why Motoveyn
 
@@ -72,13 +72,13 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 | **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`, with `<100m` proximity blink opcode and 1-tap Stop Nav / Clear LCD. |
 | **WhatsApp & Cellular Calls** | Mirrors cellular (with Contacts lookup + missed calls on `0310`) and WhatsApp voice callers (`NAME (WA)`) to the bike cluster with handlebar Short-M Answer / Hold-M Decline. |
 | **Notification Filters & DND** | Independent toggles for WhatsApp, SMS, and Telegram cluster alerts plus **Quiet Ride Mode** to pause chat popups while navigating. |
-| **Auto Ride & Parking Pin** | In Garage â†’ Ride history, choose Delete and confirm to remove a ride without changing your odometer. Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find my bike** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
+| **Auto Ride & Parking Pin** | In Garage → Ride history, choose Delete and confirm to remove a ride without changing your odometer. Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find my bike** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
 | **Live Media & Widgets** | Controls Android's active `MediaSession` (with media-key fallback) from the Home screen, plus a **Quick Settings Tile** and **Home Screen Widget**. |
-| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`â‚¹`)**. |
-| **Bike setup** | On first launch, add your purchase date, current odometer and a previous service, or skip and return via Settings â†’ Bike details. |
+| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
+| **Bike setup** | On first launch, add your purchase date, current odometer and a previous service, or skip and return via Settings → Bike details. |
 | **NS200 BS6 service schedule** | In the service reminder in Garage, enter the odometer at your last normal or full service and select its type. The next service is 2,500 km later. Normal and full alternate, so full services are 5,000 km apart. Logging individual parts does not reset this cycle. |
-| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28â€“32 R PSI`), and local maintenance reminders. |
-| **Ownerâ€™s manual** | Open Garage â†’ Ownerâ€™s manual to read the [Bajaj NS200 BS6 dual-channel ABS PDF](https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf) offline. The 45-page DPMC Sri Lanka manual, created in May 2025, covers the monochrome Bluetooth LCD, dual-channel ABS and maintenance chart. |
+| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28–32 R PSI`), and local maintenance reminders. |
+| **Owner’s manual** | Open Garage → Owner’s manual to read the [Bajaj NS200 BS6 dual-channel ABS PDF](https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf) offline. The 45-page DPMC Sri Lanka manual, created in May 2025, covers the monochrome Bluetooth LCD, dual-channel ABS and maintenance chart. |
 | **Document vault & `.pnav`** | Stores RC, insurance, emission certificate (PUC), and license locally with expiry reminders, plus password-encrypted **AES-256-GCM** `.pnav` backup export and restore. |
 
 ---
@@ -87,17 +87,17 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 
 ```text
 app/src/main/java/com/motoveyn/app/
-â”œâ”€â”€ ble/          # OTC Engineering BLE GATT scanner & connection manager
-â”œâ”€â”€ data/         # Offline JSON repository & AES-256-GCM / PBKDF2 crypto
-â”œâ”€â”€ media/        # Real Android MediaSession controller
-â”œâ”€â”€ model/        # Fuel, Service, Call, Navigation, Vault & Settings models
-â”œâ”€â”€ protocol/     # 48B TBT, 55B Call/General & 44B Alert OTC packet builders
-â”œâ”€â”€ service/      # Foreground BLE service & Maps/Waze/WhatsApp listener
-â”œâ”€â”€ ui/
-â”‚   â”œâ”€â”€ components/  # Navigation dock, outline icons and shared controls
-â”‚   â”œâ”€â”€ screens/     # Home, Fuel, Garage, Service Log, Vault, Settings & Labs
-â”‚   â””â”€â”€ theme/       # Material You dynamic light & OLED dark color tokens
-â””â”€â”€ viewmodel/    # Shared UI state, maintenance math & system settings bridges
+├── ble/          # OTC Engineering BLE GATT scanner & connection manager
+├── data/         # Offline JSON repository & AES-256-GCM / PBKDF2 crypto
+├── media/        # Real Android MediaSession controller
+├── model/        # Fuel, Service, Call, Navigation, Vault & Settings models
+├── protocol/     # 48B TBT, 55B Call/General & 44B Alert OTC packet builders
+├── service/      # Foreground BLE service & Maps/Waze/WhatsApp listener
+├── ui/
+│   ├── components/  # Navigation dock, outline icons and shared controls
+│   ├── screens/     # Home, Fuel, Garage, Service Log, Vault, Settings & Labs
+│   └── theme/       # Material You dynamic light & OLED dark color tokens
+└── viewmodel/    # Shared UI state, maintenance math & system settings bridges
 ```
 
 ---
@@ -108,7 +108,7 @@ For a fresh checkout, see [AGENTS.md](AGENTS.md) for setup, testing and device u
 
 ### Local Build
 
-Use JDK 17 or newer and Android SDK Platform 37. A clean build fetches DPMCâ€™s original PDF and verifies its SHA-256 digest before packaging it for offline reading. Open the project in Android Studio, or compile a debug APK straight from the terminal:
+Use JDK 17 or newer and Android SDK Platform 37. A clean build fetches DPMC’s original PDF and verifies its SHA-256 digest before packaging it for offline reading. Open the project in Android Studio, or compile a debug APK straight from the terminal:
 
 ```bash
 ./gradlew assembleDebug
