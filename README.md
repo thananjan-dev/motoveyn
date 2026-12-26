@@ -34,6 +34,28 @@
 
 <br />
 
+## Install Motoveyn v1.3.0
+
+| Phone | Signed APK |
+| --- | --- |
+| Android 9 and newer | [Download Motoveyn](https://github.com/thananjan-dev/motoveyn/releases/download/v1.3.0/motoveyn-v1.3.0.apk) |
+| Android 8.0 and 8.1 | [Download the Android 8 build](https://github.com/thananjan-dev/motoveyn/releases/download/v1.3.0/motoveyn-v1.3.0-android8.apk) |
+
+**Already using Motoveyn?** Open the APK and choose **Update** to keep your ride history. If Android rejects the update, keep your installed copy and back up your data. Some early releases used different signing keys. Uninstalling removes local data.
+
+[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.3.0) Â· [Changelog](CHANGELOG.md)
+
+### Using the new dock
+
+| Gesture | Result |
+| --- | --- |
+| Swipe across the dock | Switch between Home, Fuel, Garage and Settings |
+| Tap the active tab | Return to its main screen or scroll to the top |
+| Tap the centre arrow | Choose Home, Work, nearby petrol stations or recent destinations |
+| Hold Fuel or Garage | Log a refuel or service |
+
+In **Settings â†’ Appearance & region**, turn on **Dynamic color** on Android 12 or newer to match the dock, buttons, switches and cards to your phone's palette. Turn it off for Motoveyn orange. **OLED Dark Mode** keeps the background black with either palette.
+
 ## Why Motoveyn
 
 Stock bike companion apps tend to feel sluggish, lock features behind accounts, or drop support for apps you actually use while riding. Motoveyn is a native Jetpack Compose rebuild inspired by [PulsarNav](https://github.com/nikhilmaity00/pulsarnav), written around the 2025 Bajaj Pulsar NS200 BS6 segmented LCD cluster and its OTC Engineering BLE protocol.
@@ -50,15 +72,14 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 | **Turn-by-Turn Nav** | Reads live turn instructions from Google Maps and Waze through Android's `NotificationListenerService`, with `<100m` proximity blink opcode and 1-tap Stop Nav / Clear LCD. |
 | **WhatsApp & Cellular Calls** | Mirrors cellular (with Contacts lookup + missed calls on `0310`) and WhatsApp voice callers (`NAME (WA)`) to the bike cluster with handlebar Short-M Answer / Hold-M Decline. |
 | **Notification Filters & DND** | Independent toggles for WhatsApp, SMS, and Telegram cluster alerts plus **Quiet Ride Mode** to pause chat popups while navigating. |
-| **Auto Ride & Parking Pin** | In Garage → Recent Rides, choose Delete and confirm to remove a ride without changing your odometer. Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find My NS200** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
-| **Live Media & Widgets** | Controls Android's active `MediaSession` (with media-key fallback) from the cockpit card, plus a **Quick Settings Tile** and **Home Screen Widget**. |
-| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
-| **Bike setup** | On first launch, add your purchase date, current odometer and a previous service, or skip and return via Garage → Bike setup. |
-| **NS200 BS6 service schedule** | In Garage → Next service → Last Service Setup, enter the odometer at your last normal or full service and select its type. The next service is 2,500 km later. Normal and full alternate, so full services are 5,000 km apart. Logging individual parts does not reset this cycle. |
-| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28–32 R PSI`), and local maintenance reminders. |
-| **Owner’s manual** | Open Garage → Digital Glovebox → Owner’s manual to read the [Bajaj NS200 BS6 dual-channel ABS PDF](https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf) offline. The 45-page DPMC Sri Lanka manual, created in May 2025, covers the monochrome Bluetooth LCD, dual-channel ABS and maintenance chart. |
-| **Digital Glovebox & `.pnav`** | Stores RC, insurance, emission certificate (PUC), and license locally with expiry reminders, plus password-encrypted **AES-256-GCM** `.pnav` backup export and restore. |
-| **Adaptive Theme** | Follows your phone's **Material You** wallpaper accent automatically, with a crisp warm light theme and a true `#000000` OLED dark mode for night rides. |
+| **Auto Ride & Parking Pin** | In Garage â†’ Ride history, choose Delete and confirm to remove a ride without changing your odometer. Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find my bike** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
+| **Live Media & Widgets** | Controls Android's active `MediaSession` (with media-key fallback) from the Home screen, plus a **Quick Settings Tile** and **Home Screen Widget**. |
+| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`â‚¹`)**. |
+| **Bike setup** | On first launch, add your purchase date, current odometer and a previous service, or skip and return via Settings â†’ Bike details. |
+| **NS200 BS6 service schedule** | In the service reminder in Garage, enter the odometer at your last normal or full service and select its type. The next service is 2,500 km later. Normal and full alternate, so full services are 5,000 km apart. Logging individual parts does not reset this cycle. |
+| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28â€“32 R PSI`), and local maintenance reminders. |
+| **Ownerâ€™s manual** | Open Garage â†’ Ownerâ€™s manual to read the [Bajaj NS200 BS6 dual-channel ABS PDF](https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf) offline. The 45-page DPMC Sri Lanka manual, created in May 2025, covers the monochrome Bluetooth LCD, dual-channel ABS and maintenance chart. |
+| **Document vault & `.pnav`** | Stores RC, insurance, emission certificate (PUC), and license locally with expiry reminders, plus password-encrypted **AES-256-GCM** `.pnav` backup export and restore. |
 
 ---
 
@@ -66,26 +87,28 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 
 ```text
 app/src/main/java/com/motoveyn/app/
-├── ble/          # OTC Engineering BLE GATT scanner & connection manager
-├── data/         # Offline JSON repository & AES-256-GCM / PBKDF2 crypto
-├── media/        # Real Android MediaSession controller
-├── model/        # Fuel, Service, Call, Navigation, Vault & Settings models
-├── protocol/     # 48B TBT, 55B Call/General & 44B Alert OTC packet builders
-├── service/      # Foreground BLE service & Maps/Waze/WhatsApp listener
-├── ui/
-│   ├── components/  # Reusable bento tiles, arc rings, brand logo & shell
-│   ├── screens/     # Home, Fuel, Garage, Service Log, Vault, Settings & Labs
-│   └── theme/       # Material You dynamic light & OLED dark color tokens
-└── viewmodel/    # Shared UI state, maintenance math & system settings bridges
+â”œâ”€â”€ ble/          # OTC Engineering BLE GATT scanner & connection manager
+â”œâ”€â”€ data/         # Offline JSON repository & AES-256-GCM / PBKDF2 crypto
+â”œâ”€â”€ media/        # Real Android MediaSession controller
+â”œâ”€â”€ model/        # Fuel, Service, Call, Navigation, Vault & Settings models
+â”œâ”€â”€ protocol/     # 48B TBT, 55B Call/General & 44B Alert OTC packet builders
+â”œâ”€â”€ service/      # Foreground BLE service & Maps/Waze/WhatsApp listener
+â”œâ”€â”€ ui/
+â”‚   â”œâ”€â”€ components/  # Navigation dock, outline icons and shared controls
+â”‚   â”œâ”€â”€ screens/     # Home, Fuel, Garage, Service Log, Vault, Settings & Labs
+â”‚   â””â”€â”€ theme/       # Material You dynamic light & OLED dark color tokens
+â””â”€â”€ viewmodel/    # Shared UI state, maintenance math & system settings bridges
 ```
 
 ---
 
 ## Building and Releasing
 
+For a fresh checkout, see [AGENTS.md](AGENTS.md) for setup, testing and device update instructions.
+
 ### Local Build
 
-Use JDK 17 or newer and Android SDK Platform 37. A clean build fetches DPMC’s original PDF and verifies its SHA-256 digest before packaging it for offline reading. Open the project in Android Studio, or compile a debug APK straight from the terminal:
+Use JDK 17 or newer and Android SDK Platform 37. A clean build fetches DPMCâ€™s original PDF and verifies its SHA-256 digest before packaging it for offline reading. Open the project in Android Studio, or compile a debug APK straight from the terminal:
 
 ```bash
 ./gradlew assembleDebug
@@ -99,12 +122,12 @@ On Windows PowerShell:
 
 ### Automatic GitHub APK Releases
 
-Every time you want to ship a new version:
+GitHub Actions builds, tests, signs and publishes both APKs. The [release workflow](.github/workflows/release-apk.yml) also verifies the signing certificate, Android version requirements and signing history before uploading the APKs and SHA-256 checksums.
 
-1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Commit and push to `main`.
-
-The [release workflow](.github/workflows/release-apk.yml) tests and signs both APKs, checks the certificate and publishes checksums. An existing tag runs the signing checks without replacing the release.
+1. Increment `versionCode` and set a new `versionName` in `app/build.gradle.kts`.
+2. Add a matching heading such as `## [1.3.1] - YYYY-MM-DD` in [CHANGELOG.md](CHANGELOG.md). The workflow uses that section as the release notes.
+3. Push the changes to `main` **without creating a tag or uploading local APKs**. The workflow creates the tag and release. An existing tag runs verification only.
+4. Check the [workflow run](https://github.com/thananjan-dev/motoveyn/actions/workflows/release-apk.yml) and the [published assets](https://github.com/thananjan-dev/motoveyn/releases/latest).
 
 - Android 9 and newer should use `motoveyn-vX.Y.Z.apk`. This APK includes the signing history for the original local installation.
 - Android 8 should use `motoveyn-vX.Y.Z-android8.apk`. This APK uses the same permanent release key, without key rotation.
