@@ -25,6 +25,9 @@ class MotoveynQuickTileService : TileService() {
 
         if (ble.linkState.value == BleLinkState.CONNECTED || ble.linkState.value == BleLinkState.CONNECTING) {
             ble.disconnect()
+        } else if (ble.isUserDisconnected && settings.autoConnectOnIgnition) {
+            ble.autoConnectEnabled = true
+            ble.startAutoConnectLoop()
         } else {
             val next = !settings.autoConnectOnIgnition
             repo.saveSettings(settings.copy(autoConnectOnIgnition = next))
@@ -55,9 +58,14 @@ class MotoveynQuickTileService : TileService() {
                 }
             }
             BleLinkState.DISCONNECTED -> {
-                tile.state = if (settings.autoConnectOnIgnition) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                val autoActive = settings.autoConnectOnIgnition && !ble.isUserDisconnected
+                tile.state = if (autoActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = if (settings.autoConnectOnIgnition) "Auto-Connect ON" else "Paused"
+                    tile.subtitle = when {
+                        ble.isUserDisconnected -> "Disconnected"
+                        settings.autoConnectOnIgnition -> "Auto-Connect ON"
+                        else -> "Paused"
+                    }
                 }
             }
         }

@@ -91,11 +91,13 @@ internal class BackupStream private constructor(password: String, salt: ByteArra
     }
 
     private val key = VaultCrypto.deriveKey(password, salt, 600_000)
+    private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    private val nonceBuf = ByteBuffer.allocate(12)
     private var sequence = 0L
 
     private fun crypt(mode: Int, bytes: ByteArray, length: Int): ByteArray {
-        val nonce = ByteBuffer.allocate(12).putInt(3).putLong(sequence++).array()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        nonceBuf.clear()
+        val nonce = nonceBuf.putInt(3).putLong(sequence++).array()
         cipher.init(mode, key, GCMParameterSpec(128, nonce))
         cipher.updateAAD(magic)
         return cipher.doFinal(bytes, 0, length)

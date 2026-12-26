@@ -1,13 +1,20 @@
 package com.motoveyn.app.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.telecom.TelecomManager
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
 import com.motoveyn.app.model.ActiveCallState
+import com.motoveyn.app.model.AppSettingsState
 import com.motoveyn.app.model.CallSource
 import com.motoveyn.app.model.Maneuver
 import com.motoveyn.app.model.NavProvider
@@ -49,12 +56,13 @@ class MotoveynNotificationListener : NotificationListenerService() {
             "com.oneplus.mms"
         )
 
-        // Matches "80 m", "80\u00A0m", "1.2 km", "500 ft", "0.3 mi", "200 yd"
-        private val DIST_PATTERN = Pattern.compile("(?i)(\\d+(?:[.,]\\d+)?)[\\s\\u00A0]*(km|mi|ft|yd|m)\\b")
         private val CLOCK_PATTERN = Pattern.compile("(\\d{1,2}):(\\d{2})(?:[\\s\\u00A0]*([ap]m))?", Pattern.CASE_INSENSITIVE)
         private val ETA_MIN_PATTERN = Pattern.compile("(\\d+)[\\s\\u00A0]*min", Pattern.CASE_INSENSITIVE)
         private val ETA_HR_PATTERN = Pattern.compile("(\\d+)[\\s\\u00A0]*(?:hr|hour)", Pattern.CASE_INSENSITIVE)
         private val EXIT_NUM_PATTERN = Pattern.compile("(?i)(?:(\\d+)(?:st|nd|rd|th)\\s+exit|exit\\s*#?\\s*(\\d+))")
+        private val STREET_PREFIX_REGEX = Regex("(?i)^(?:head (?:north|south|east|west|toward)|turn (?:left|right|sharp left|sharp right|slight left|slight right)|take a (?:left|right)|keep (?:left|right)|continue (?:onto|on|straight)?)\\s+(?:on|onto|toward|at)?\\s*")
+        private val NON_STREET_CHARS = Regex("[^0-9a-zA-Z. ]")
+        private val WHITESPACE_REGEX = Regex("\\s+")
 
         private val _listenerConnected = MutableStateFlow(false)
         val listenerConnected: StateFlow<Boolean> = _listenerConnected.asStateFlow()
@@ -89,7 +97,8 @@ class MotoveynNotificationListener : NotificationListenerService() {
                 isRinging = true,
                 isActive = false,
                 callerName = callerName,
-                source = source
+                source = source,
+                isSimulated = true
             )
             _liveCall.value = simulated
             ble.sendCallToCluster(CallState.INCOMING_CALL, callerName, source == CallSource.WHATSAPP)
@@ -101,34 +110,102 @@ class MotoveynNotificationListener : NotificationListenerService() {
             }, 8000L)
         }
 
-        fun answerLiveCall(ble: MotoveynBleManager) {
+        fun answerLiveCall(context: Context, ble: MotoveynBleManager): Boolean {
             val cur = _liveCall.value
-            try {
-                cur.answerIntent?.send()
-            } catch (_: Exception) {
+            if (!cur.hasCall) return false
+            if (cur.isSimulated) {
+                _liveCall.value = cur.copy(isRinging = false, isActive = true)
+                ble.sendCallToCluster(CallState.ACTIVE_CALL, cur.callerName, cur.source == CallSource.WHATSAPP)
+                return true
             }
-            _liveCall.value = cur.copy(isRinging = false, isActive = true)
-            ble.sendCallToCluster(CallState.ACTIVE_CALL, cur.callerName, cur.source == CallSource.WHATSAPP)
+            return when (cur.source) {
+                CallSource.WHATSAPP -> {
+                    val pi = cur.answerIntent ?: return false
+                    val sent = runCatching { pi.send(); true }.getOrDefault(false)
+                    if (!sent) return false
+                    _liveCall.value = cur.copy(isRinging = false, isActive = true)
+                    ble.sendCallToCluster(CallState.ACTIVE_CALL, cur.callerName, true)
+                    true
+                }
+                CallSource.CELLULAR -> {
+                    if (context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) return false
+                    val telecom = context.getSystemService(TelecomManager::class.java) ?: return false
+                    val ok = runCatching {
+                        @Suppress("DEPRECATION")
+                        telecom.acceptRingingCall()
+                        true
+                    }.getOrDefault(false)
+                    if (!ok) return false
+                    _liveCall.value = cur.copy(isRinging = false, isActive = true)
+                    ble.sendCallToCluster(CallState.ACTIVE_CALL, cur.callerName, false)
+                    true
+                }
+                CallSource.NONE -> false
+            }
         }
 
-        fun declineLiveCall(ble: MotoveynBleManager) {
+        fun declineLiveCall(context: Context, ble: MotoveynBleManager): Boolean {
             val cur = _liveCall.value
-            try {
-                cur.declineIntent?.send()
-            } catch (_: Exception) {
+            if (!cur.hasCall) return false
+            if (cur.isSimulated) {
+                _liveCall.value = cur.copy(isRinging = false, isActive = false)
+                ble.sendCallToCluster(CallState.NO_CALL, null, cur.source == CallSource.WHATSAPP)
+                return true
             }
-            _liveCall.value = cur.copy(isRinging = false, isActive = false)
-            ble.sendCallToCluster(CallState.NO_CALL, null, cur.source == CallSource.WHATSAPP)
+            return when (cur.source) {
+                CallSource.WHATSAPP -> {
+                    val pi = cur.declineIntent ?: return false
+                    val sent = runCatching { pi.send(); true }.getOrDefault(false)
+                    if (!sent) return false
+                    _liveCall.value = cur.copy(isRinging = false, isActive = false)
+                    ble.sendCallToCluster(CallState.NO_CALL, null, true)
+                    true
+                }
+                CallSource.CELLULAR -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+                    if (context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) return false
+                    val telecom = context.getSystemService(TelecomManager::class.java) ?: return false
+                    val ok = runCatching {
+                        @Suppress("DEPRECATION")
+                        telecom.endCall()
+                    }.getOrDefault(false)
+                    if (!ok) return false
+                    _liveCall.value = cur.copy(isRinging = false, isActive = false)
+                    ble.sendCallToCluster(CallState.NO_CALL, null, false)
+                    true
+                }
+                CallSource.NONE -> false
+            }
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val repo by lazy { MotoveynRepository(applicationContext) }
     private val mapsIcons by lazy { MapsIcons(applicationContext) }
+    @Volatile
+    private var cachedSettings: AppSettingsState? = null
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        cachedSettings = repo.loadSettings()
+    }
     private var whatsappCallKey: String? = null
     private var activeKey: String? = null
     private var pending: Job? = null
 
+    private fun currentSettings(): AppSettingsState =
+        cachedSettings ?: repo.loadSettings().also { cachedSettings = it }
+
+    override fun onCreate() {
+        super.onCreate()
+        cachedSettings = repo.loadSettings()
+        repo.registerPrefsListener(settingsListener)
+    }
+
     override fun onDestroy() {
+        repo.unregisterPrefsListener(settingsListener)
         scope.cancel()
         super.onDestroy()
     }
@@ -241,8 +318,10 @@ class MotoveynNotificationListener : NotificationListenerService() {
         // 3. Maneuver + Roundabout Exit
         val combined = "$primaryInfo $title $text $bigText $lines $secondaryInfo".lowercase()
         val instruction = Direction.fromText(combined, if (hasStep) stepMeters else -1)
-        val icon = if (pkg == GMAPS_PKG) withContext(Dispatchers.Default) {
-            mapsIcons.recognize(notif.getLargeIcon()) ?: mapsIcons.recognize(notif.smallIcon)
+        val icon = if (pkg == GMAPS_PKG && instruction != Maneuver.DESTINATION_REACHED) {
+            withContext(Dispatchers.Default) {
+                mapsIcons.recognize(notif.getLargeIcon()) ?: mapsIcons.recognize(notif.smallIcon)
+            }
         } else null
         val maneuver = Direction.select(icon, instruction, remainingMeters)
         val source = when {
@@ -266,7 +345,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
         val (etaHour12, etaMinute, isPm) = parseEta(subText.ifBlank { secondaryInfo })
         val etaLabel = "%d:%02d %s".format(etaHour12, etaMinute, if (isPm) "PM" else "AM")
 
-        val settings = MotoveynRepository(applicationContext).loadSettings()
+        val settings = currentSettings()
         val enableBlink = settings.proximityBlinkUnder100m && hasStep && maneuver != Maneuver.UNKNOWN
         val isBlinking = enableBlink && stepMeters in 0..99 && maneuver != Maneuver.DESTINATION_REACHED
         val provider = if (pkg == WAZE_PKG) NavProvider.WAZE else NavProvider.GOOGLE_MAPS
@@ -319,7 +398,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
             .mapNotNull { extras.getCharSequence(it)?.toString()?.trim() }
             .firstOrNull { it.isNotBlank() }.orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val settings = MotoveynRepository(applicationContext).loadSettings()
+        val settings = currentSettings()
         val kind = WhatsAppEvent.classify(notif.category, title, text)
         if (kind == WhatsAppEvent.MISSED || kind == WhatsAppEvent.ENDED) {
             if (notif.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -382,8 +461,8 @@ class MotoveynNotificationListener : NotificationListenerService() {
         isSms: Boolean,
         isTelegram: Boolean
     ) {
-        if ((notif.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
-        val settings = MotoveynRepository(applicationContext).loadSettings()
+        if ((notif.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY)) != 0) return
+        val settings = currentSettings()
         if (settings.quietRideMode && _liveNav.value.isActive) return
         if (isSms && !settings.smsAlertsEnabled) return
         if (isTelegram && !settings.telegramAlertsEnabled) return
@@ -435,20 +514,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun parseDistanceMeters(raw: String): Int {
-        if (raw.isBlank()) return -1
-        val m = DIST_PATTERN.matcher(raw)
-        if (!m.find()) return -1
-        val num = m.group(1)?.replace(',', '.')?.toDoubleOrNull() ?: return -1
-        return when (m.group(2)?.lowercase()) {
-            "m" -> num.toInt()
-            "km" -> (num * 1000.0).toInt()
-            "mi" -> (num * 1609.34).toInt()
-            "ft" -> (num * 0.3048).toInt()
-            "yd" -> (num * 0.9144).toInt()
-            else -> -1
-        }
-    }
+    private fun parseDistanceMeters(raw: String): Int = Direction.parseDistanceMeters(raw)
 
     private fun parseEta(raw: String): Triple<Int, Int, Boolean> {
         val clock = CLOCK_PATTERN.matcher(raw)
@@ -485,10 +551,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
     private fun cleanStreetName(text: String, title: String): String {
         var s = text.trim()
         if (s.isBlank()) {
-            s = title.trim().replace(
-                Regex("(?i)^(?:head (?:north|south|east|west|toward)|turn (?:left|right|sharp left|sharp right|slight left|slight right)|take a (?:left|right)|keep (?:left|right)|continue (?:onto|on|straight)?)\\s+(?:on|onto|toward|at)?\\s*"),
-                ""
-            )
+            s = title.trim().replace(STREET_PREFIX_REGEX, "")
         }
         for (prefix in listOf("toward ", "onto ", "on ", "in ")) {
             if (s.startsWith(prefix, ignoreCase = true)) {
@@ -496,7 +559,7 @@ class MotoveynNotificationListener : NotificationListenerService() {
                 break
             }
         }
-        val sanitized = s.replace(Regex("[^0-9a-zA-Z. ]"), " ").replace(Regex("\\s+"), " ").trim()
+        val sanitized = s.replace(NON_STREET_CHARS, " ").replace(WHITESPACE_REGEX, " ").trim()
         return sanitized.take(24).trim()
     }
 }

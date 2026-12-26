@@ -2,6 +2,36 @@
 
 All notable changes to **Motoveyn** are documented in this file.
 
+## [1.4.0] - 2026-12-26
+
+### Calls, permissions and navigation
+
+- Handlebar M-button and in-app Call Bridge Answer/Decline now control real cellular calls via `TelecomManager` (with runtime `ANSWER_PHONE_CALLS` permission) and only update cluster/UI state on success.
+- Added `READ_CALL_LOG`, runtime `READ_CONTACTS` requests, and Android 9+ double-broadcast protection so incoming and missed cellular calls display caller names and numbers accurately.
+- Added runtime `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` prompts on Android 12+ for Auto Ride Logging, Parking Pin, and SOS location sharing.
+- Replaced the Status & SOS live GPS stub with a real `ACTION_SEND` Google Maps link share (with clipboard fallback).
+- Wired `ACTION_SEND` (`text/plain`) and `ACTION_VIEW` (`geo:`) intents into `NavigationHubScreen` so shared pins and links open directly in Motoveyn.
+- Fixed thousands-separated distance parsing (`1,200 ft`, `1,000 m`, `1,200 km`) and filtered `FLAG_GROUP_SUMMARY` duplicates for SMS and Telegram alerts.
+
+### Fuel, Garage and Vault
+
+- Backdated fuel refuels now recalculate mileage across the full ordered odometer chain, and `LogRefuelScreen` validates numeric odometer readings without defaulting to `+380 km`.
+- Added **Remove document** (with confirmation and unused internal file cleanup), strict persistable URI error handling on add, calendar expiry date picking, and `+1 Yr` extension from the existing future expiry date.
+- Legacy v1/v2 `.pnav` restore now clears stale preferences atomically and recalculates maintenance counters from restored service records.
+
+### BLE, UI and performance
+
+- Serialized GATT reads, writes, watchdogs, and teardown under `gattLock` and handled non-disconnected GATT error transitions cleanly.
+- Synced Quick Settings tile toggles back into `MotoveynViewModel` and showed `Disconnected` (`STATE_INACTIVE`) after a manual disconnect.
+- Replaced hardcoded light-mode warning banners with theme-aware `errorContainer` / `onErrorContainer` tokens for OLED Dark Mode and dynamic color, and added `navigationBarsPadding()` to the first-run Bike details screen.
+- Updated `pr-check.yml` to run `testDebugUnitTest` alongside `assembleDebug` on PRs and pushes to `main`.
+- Added bit-packed `IconMask` matching with an LRU cache, precompiled regexes, cached TBT frames, batched `RideDiagnostics` disk writes, persistent cached `PdfRenderer` manual pages with viewport scaling, off-main-thread foreground-only polling, faster cold-start reveal (`420 ms`), and R8 release minification (`20.51 MB` debug -> `9.31 MB` release).
+
+### Updating
+
+- On Android 9 or newer, install `motoveyn-v1.4.0.apk`. On Android 8, use `motoveyn-v1.4.0-android8.apk`.
+- Install over your existing copy to keep your rides. If Android rejects the update, keep the installed app and back up your data before troubleshooting.
+
 ## [1.3.0] - 2026-12-22
 
 ### Navigation and gestures

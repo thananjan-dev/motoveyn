@@ -15,8 +15,8 @@ android {
         // The APK with signing history uses v3, available since Android 9.
         minSdk = if (providers.gradleProperty("withSigningHistory").isPresent) 28 else 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.3.0"
+        versionCode = 11
+        versionName = "1.4.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -25,7 +25,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             // Sign the aligned APK after building. Never fall back to a runner's debug key.
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -96,9 +96,17 @@ fun MotoveynBrandLogo(
 
     LaunchedEffect(animateReveal) {
         if (animateReveal) {
-            progress.animateTo(1f, tween(420, easing = EaseOutSnappy))
-            wordAlpha.animateTo(1f, tween(260, easing = EaseOutSnappy))
-            wordY.animateTo(0f, tween(260, easing = EaseOutSnappy))
+            progress.animateTo(1f, tween(320, easing = EaseOutSnappy))
+        }
+    }
+    LaunchedEffect(animateReveal) {
+        if (animateReveal) {
+            wordAlpha.animateTo(1f, tween(240, delayMillis = 80, easing = EaseOutSnappy))
+        }
+    }
+    LaunchedEffect(animateReveal) {
+        if (animateReveal) {
+            wordY.animateTo(0f, tween(240, delayMillis = 80, easing = EaseOutSnappy))
         }
     }
 

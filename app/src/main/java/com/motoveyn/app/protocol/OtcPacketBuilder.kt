@@ -34,6 +34,10 @@ object OtcPacketBuilder {
     private const val MAX_NAME_LEN = 32
     private const val MAX_PHONE_LEN = 18
 
+    private val NON_STREET_CHARS = Regex("[^0-9a-zA-Z. ]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val NON_ASCII_REGEX = Regex("[^\\x20-\\x7E]")
+
     // Round to the closest representable fill level on each display.
     private fun batteryBars(percent: Int, segments: Int): Int =
         (percent.coerceIn(0, 100) * segments + 50) / 100
@@ -74,8 +78,8 @@ object OtcPacketBuilder {
         val step = formatDistance(distanceMeters.coerceAtLeast(0).toDouble())
         val total = formatDistance(totalDistanceMeters.coerceAtLeast(0).toDouble())
 
-        var cleanStreet = streetName.replace(Regex("[^0-9a-zA-Z. ]"), " ")
-            .replace(Regex("\\s+"), " ")
+        var cleanStreet = streetName.replace(NON_STREET_CHARS, " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
         if (cleanStreet.length > MAX_STREET_LEN) {
             cleanStreet = cleanStreet.substring(0, MAX_STREET_LEN)
@@ -372,7 +376,7 @@ object OtcPacketBuilder {
     }
 
     private fun sanitizeAscii(raw: String, maxLen: Int): String {
-        val clean = raw.replace(Regex("[^\\x20-\\x7E]"), " ").trim()
+        val clean = raw.replace(NON_ASCII_REGEX, " ").trim()
         return if (clean.length > maxLen) clean.substring(0, maxLen) else clean
     }
 

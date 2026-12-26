@@ -63,6 +63,32 @@ fun SettingsScreen(
 ) {
     val colors = LocalMotoveynColors.current
     val settings by vm.settings.collectAsState()
+    val hw by vm.hardware.collectAsState()
+    var pendingLocationToggle by remember { mutableStateOf<String?>(null) }
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        vm.refreshLiveDeviceState()
+        val fineGranted = results[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val anyGranted = fineGranted || results[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (fineGranted) vm.bleManager.refreshRideService()
+        val target = pendingLocationToggle
+        pendingLocationToggle = null
+        when {
+            target == "ride" && fineGranted -> {
+                if (!vm.settings.value.autoRideLoggingEnabled) vm.toggleAutoRideLogging()
+            }
+            target == "pin" && anyGranted -> {
+                if (!vm.settings.value.autoParkingPinEnabled) vm.toggleAutoParkingPin()
+            }
+            target == "ride" && !fineGranted -> {
+                vm.postBanner("Allow precise location to record rides automatically")
+            }
+            target == "pin" && !anyGranted -> {
+                vm.postBanner("Allow location access to save parking location")
+            }
+        }
+    }
 
     WarmScreenShell(
         title = "Settings", root = true
@@ -82,15 +108,43 @@ fun SettingsScreen(
         )
         MotoveynToggleRow(
             title = "Record rides automatically",
-            subtitle = "",
-            checked = settings.autoRideLoggingEnabled,
-            onCheckedChange = { vm.toggleAutoRideLogging() }
+            subtitle = if (settings.autoRideLoggingEnabled && !hw.locationPermissionGranted) {
+                "Precise location permission needed"
+            } else "",
+            checked = settings.autoRideLoggingEnabled && hw.locationPermissionGranted,
+            onCheckedChange = { enabled ->
+                if (enabled && !vm.hasFineLocationPermission()) {
+                    pendingLocationToggle = "ride"
+                    locationPermLauncher.launch(
+                        arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                } else if (enabled != settings.autoRideLoggingEnabled) {
+                    vm.toggleAutoRideLogging()
+                }
+            }
         )
         MotoveynToggleRow(
             title = "Save parking location",
-            subtitle = "",
-            checked = settings.autoParkingPinEnabled,
-            onCheckedChange = { vm.toggleAutoParkingPin() }
+            subtitle = if (settings.autoParkingPinEnabled && !hw.locationPermissionGranted) {
+                "Location permission needed"
+            } else "",
+            checked = settings.autoParkingPinEnabled && hw.locationPermissionGranted,
+            onCheckedChange = { enabled ->
+                if (enabled && !vm.hasAnyLocationPermission()) {
+                    pendingLocationToggle = "pin"
+                    locationPermLauncher.launch(
+                        arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                } else if (enabled != settings.autoParkingPinEnabled) {
+                    vm.toggleAutoParkingPin()
+                }
+            }
         )
 
         SectionTitle("Appearance & region")
@@ -159,18 +213,32 @@ fun SettingsScreen(
 fun AlertSettingsScreen(vm: MotoveynViewModel, onBack: () -> Unit) {
     val settings by vm.settings.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val phonePermission = android.Manifest.permission.READ_PHONE_STATE
-    fun hasPhoneAccess() = context.checkSelfPermission(phonePermission) ==
-        android.content.pm.PackageManager.PERMISSION_GRANTED
-    var phoneAccess by remember { mutableStateOf(hasPhoneAccess()) }
+    val requiredPhonePermissions = arrayOf(
+        android.Manifest.permission.READ_PHONE_STATE,
+        android.Manifest.permission.READ_CALL_LOG,
+        android.Manifest.permission.ANSWER_PHONE_CALLS
+    )
+    val requestedPhonePermissions = requiredPhonePermissions + android.Manifest.permission.READ_CONTACTS
+    fun hasPerm(p: String) = context.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun hasCorePhoneAccess() = requiredPhonePermissions.all(::hasPerm)
+    var corePhoneAccess by remember { mutableStateOf(hasCorePhoneAccess()) }
+    var contactsAccess by remember { mutableStateOf(hasPerm(android.Manifest.permission.READ_CONTACTS)) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        phoneAccess = hasPhoneAccess()
+        corePhoneAccess = hasCorePhoneAccess()
+        contactsAccess = hasPerm(android.Manifest.permission.READ_CONTACTS)
         onPauseOrDispose { }
     }
-    val requestPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        phoneAccess = granted
-        if (granted && !vm.settings.value.cellularCallerIdEnabled) vm.toggleCellularCalls()
-        if (!granted) vm.postBanner("Allow Phone access in Android app settings for incoming and missed calls")
+    val requestPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val coreOk = hasCorePhoneAccess()
+        val contactsOk = hasPerm(android.Manifest.permission.READ_CONTACTS)
+        corePhoneAccess = coreOk
+        contactsAccess = contactsOk
+        if (coreOk && !vm.settings.value.cellularCallerIdEnabled) vm.toggleCellularCalls()
+        if (!coreOk) {
+            vm.postBanner("Allow Phone and Call Log permissions for caller ID and handlebar controls")
+        } else if (!contactsOk) {
+            vm.postBanner("Phone numbers enabled. Allow Contacts to show saved caller names.")
+        }
     }
 
     WarmScreenShell(
@@ -187,12 +255,18 @@ fun AlertSettingsScreen(vm: MotoveynViewModel, onBack: () -> Unit) {
         )
         MotoveynToggleRow(
             title = "Cellular caller ID",
-            subtitle = if (phoneAccess) "Forward incoming & missed calls via BLE"
-                else "Enable to allow Phone access for incoming and missed calls",
-            checked = settings.cellularCallerIdEnabled && phoneAccess,
+            subtitle = when {
+                !corePhoneAccess -> "Requires Phone, Call Log & Answer Calls permissions"
+                !contactsAccess -> "Showing numbers only. Allow Contacts for names."
+                else -> "Forward caller names & missed calls via BLE"
+            },
+            checked = settings.cellularCallerIdEnabled && corePhoneAccess,
             onCheckedChange = { enabled ->
-                if (enabled && !hasPhoneAccess()) requestPhone.launch(phonePermission)
-                else if (enabled != settings.cellularCallerIdEnabled) vm.toggleCellularCalls()
+                if (enabled && (!hasCorePhoneAccess() || !contactsAccess)) {
+                    requestPhone.launch(requestedPhonePermissions)
+                } else if (enabled != settings.cellularCallerIdEnabled) {
+                    vm.toggleCellularCalls()
+                }
             }
         )
         SectionTitle("Message alerts")
@@ -234,6 +308,32 @@ fun OnboardingScreen(
 ) {
     val colors = LocalMotoveynColors.current
     val settings by vm.settings.collectAsState()
+    val hw by vm.hardware.collectAsState()
+    var pendingLocationToggle by remember { mutableStateOf<String?>(null) }
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        vm.refreshLiveDeviceState()
+        val fineGranted = results[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val anyGranted = fineGranted || results[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (fineGranted) vm.bleManager.refreshRideService()
+        val target = pendingLocationToggle
+        pendingLocationToggle = null
+        when {
+            target == "ride" && fineGranted -> {
+                if (!vm.settings.value.autoRideLoggingEnabled) vm.toggleAutoRideLogging()
+            }
+            target == "pin" && anyGranted -> {
+                if (!vm.settings.value.autoParkingPinEnabled) vm.toggleAutoParkingPin()
+            }
+            target == "ride" && !fineGranted -> {
+                vm.postBanner("Allow precise location to record rides automatically")
+            }
+            target == "pin" && !anyGranted -> {
+                vm.postBanner("Allow location access to save parking location")
+            }
+        }
+    }
 
     WarmScreenShell(
         title = "Cluster & navigation",
@@ -592,6 +692,22 @@ fun WarningsEmergencyScreen(
     val colors = LocalMotoveynColors.current
     val settings by vm.settings.collectAsState()
     val hw by vm.hardware.collectAsState()
+    var pendingShareAfterGrant by remember { mutableStateOf(false) }
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        vm.refreshLiveDeviceState()
+        val fineGranted = results[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val anyGranted = fineGranted || results[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (fineGranted) vm.bleManager.refreshRideService()
+        val shouldShare = pendingShareAfterGrant
+        pendingShareAfterGrant = false
+        if (shouldShare && anyGranted) {
+            vm.shareLiveLocation()
+        } else if (!anyGranted) {
+            vm.postBanner("Allow Location access to share GPS coordinates")
+        }
+    }
 
     WarmScreenShell(
         title = "Status & SOS",
@@ -605,8 +721,28 @@ fun WarningsEmergencyScreen(
         SectionTitle("Phone status")
         MinimalListCard(RideIcons.Bluetooth, title = "Bluetooth", subtitle = "",
             trailingText = if (hw.bluetoothOn) "On" else "Off", onClick = vm::openBluetoothSettings)
-        MinimalListCard(RideIcons.LocationOn, title = "Location", subtitle = "",
-            trailingText = if (hw.locationOn) "On" else "Off", onClick = vm::openLocationSettings)
+        MinimalListCard(
+            RideIcons.LocationOn,
+            title = "Location",
+            subtitle = "",
+            trailingText = when {
+                !hw.locationPermissionGranted -> "Allow"
+                hw.locationOn -> "On"
+                else -> "Off"
+            },
+            onClick = {
+                if (!hw.locationPermissionGranted) {
+                    locationPermLauncher.launch(
+                        arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                } else {
+                    vm.openLocationSettings()
+                }
+            }
+        )
         MinimalListCard(RideIcons.Notifications, title = "Notification access", subtitle = "",
             trailingText = if (hw.notificationAccessGranted) "Allowed" else "Set up", onClick = vm::openNotificationListenerSettings)
         SectionTitle("Emergency contacts")
@@ -673,7 +809,19 @@ fun WarningsEmergencyScreen(
             title = "Share Live GPS Location",
             subtitle = "Send coordinates via WhatsApp / SMS",
             trailingText = "Share",
-            onClick = { vm.postBanner("Copied current GPS coordinates for sharing") }
+            onClick = {
+                if (!vm.hasAnyLocationPermission()) {
+                    pendingShareAfterGrant = true
+                    locationPermLauncher.launch(
+                        arrayOf(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                } else {
+                    vm.shareLiveLocation()
+                }
+            }
         )
     }
 }

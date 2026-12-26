@@ -69,9 +69,12 @@ import com.motoveyn.app.viewmodel.MotoveynViewModel
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -80,6 +83,8 @@ import kotlinx.coroutines.withContext
  */
 private val AppSettingsState.litrePrice: Double
     get() = if (currency == CurrencyOption.LKR) petrolPriceLkr else currency.defaultPetrolPrice
+
+private val PRICE_INPUT_REGEX = Regex("[0-9]{0,5}([.][0-9]{0,2})?")
 
 private fun Double.priceText() = java.math.BigDecimal.valueOf(this)
     .setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
@@ -106,7 +111,7 @@ private fun PetrolPrice(settings: AppSettingsState, save: (Double) -> Unit) {
                 }
                 OutlinedTextField(
                     value = value,
-                    onValueChange = { if (it.matches(Regex("[0-9]{0,5}([.][0-9]{0,2})?"))) value = it },
+                    onValueChange = { if (PRICE_INPUT_REGEX.matches(it)) value = it },
                     label = { Text("Rupees per litre") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
@@ -130,10 +135,10 @@ fun FuelScreen(
     val settings by vm.settings.collectAsState()
     val entries by vm.fuelEntries.collectAsState()
     val sortMode by vm.fuelSortMode.collectAsState()
-    val sorted = vm.sortedFuelEntries()
+    val sorted = remember(entries, sortMode) { vm.sortedFuelEntries() }
 
-    val validMpgs = entries.filter { it.mileageKmPerL > 0 }
-    val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
+    val validMpgs = remember(entries) { entries.filter { it.mileageKmPerL > 0 } }
+    val avgMpg = remember(validMpgs) { if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0 }
     val costPerKm = if (avgMpg > 0) settings.litrePrice / avgMpg else 0.0
 
     var animateBars by remember { mutableStateOf(false) }
@@ -280,17 +285,24 @@ fun LogRefuelScreen(
     fun saveRefuel() {
         val litres = litersText.toDoubleOrNull()
         val expense = expenseText.toDoubleOrNull()
+        val odo = odoText.toIntOrNull()
         if (litres == null || !litres.isFinite() || litres <= 0 || expense == null || !expense.isFinite() || expense < 0) {
             vm.postBanner("Enter valid litres and expense")
             return
         }
-        vm.addFuelEntry(
-            refuelDate = refuelDate,
-            liters = litres,
-            expense = expense,
-            odometerKm = odoText.toIntOrNull() ?: (settings.odometerKm + 380)
-        )
-        onBack()
+        if (odo == null || odo <= 0) {
+            vm.postBanner("Enter a valid odometer reading")
+            return
+        }
+        if (vm.addFuelEntry(
+                refuelDate = refuelDate,
+                liters = litres,
+                expense = expense,
+                odometerKm = odo
+            )
+        ) {
+            onBack()
+        }
     }
 
     WarmScreenShell(
@@ -321,6 +333,7 @@ fun LogRefuelScreen(
                 value = litersText,
                 onValueChange = { litersText = it },
                 label = { Text("Litres (L)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = fieldColors,
@@ -330,6 +343,7 @@ fun LogRefuelScreen(
                 value = expenseText,
                 onValueChange = { manualExpense = it },
                 label = { Text("Expense (${settings.currency.symbol})") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = fieldColors,
@@ -339,8 +353,10 @@ fun LogRefuelScreen(
 
         OutlinedTextField(
             value = odoText,
-            onValueChange = { odoText = it },
+            onValueChange = { odoText = it.filter(Char::isDigit) },
             label = { Text("Odometer Reading (km)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = odoText.isNotEmpty() && (odoText.toIntOrNull()?.let { it <= 0 } ?: true),
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = fieldColors,
@@ -995,6 +1011,14 @@ fun DocumentVaultScreen(
     val uri = pendingUri
     if (uri != null || existing != null) {
         var name by rememberSaveable(editingId) { mutableStateOf(existing?.title) }
+        var expiryDateStr by rememberSaveable(editingId, uri?.toString()) {
+            mutableStateOf(
+                existing?.expiryEpochMs?.takeIf { it > 0L }?.let {
+                    Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                }.orEmpty()
+            )
+        }
+        var confirmRemove by rememberSaveable(editingId) { mutableStateOf(false) }
         LaunchedEffect(uri) {
             if (uri != null && name == null) {
                 val displayName = withContext(Dispatchers.IO) {
@@ -1007,49 +1031,85 @@ fun DocumentVaultScreen(
             }
         }
         fun dismiss() {
+            confirmRemove = false
             editingId = null
             pendingUri = null
         }
-        AlertDialog(
-            onDismissRequest = { dismiss() },
-            title = { Text(if (existing == null) "Add document" else "Edit document") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name.orEmpty(),
-                        onValueChange = { name = it },
-                        enabled = name != null,
-                        label = { Text("Document name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Insurance", "RC Book", "Driving License", "PUC", "Revenue License").forEach { preset ->
-                            FilterChip(
-                                selected = name == preset,
-                                onClick = { name = preset },
-                                enabled = name != null,
-                                label = { Text(preset) }
-                            )
-                        }
+        if (confirmRemove && existing != null) {
+            AlertDialog(
+                onDismissRequest = { confirmRemove = false },
+                title = { Text("Remove document?") },
+                text = { Text("Remove '${existing.title}' from the Document Vault? Any backup copy stored inside Motoveyn will also be deleted.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.removeVaultDocument(existing.id)
+                        dismiss()
+                    }) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
                     }
-                    if (existing != null) {
-                        TextButton(onClick = { docPicker.launch(arrayOf("application/pdf", "image/*")) }) {
-                            Text(if (uri == null) "Replace file" else "File selected · Change")
-                        }
-                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmRemove = false }) { Text("Cancel") }
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !name.isNullOrBlank(), onClick = {
-                    val title = name.orEmpty().trim()
-                    if (existing != null) vm.editVaultDocument(existing.id, title, uri)
-                    else if (uri != null) vm.addVaultDocument(title, "Stored locally · Tap to open", uri)
-                    dismiss()
-                }) { Text(if (existing == null) "Add" else "Save") }
-            },
-            dismissButton = { TextButton(onClick = { dismiss() }) { Text("Cancel") } }
-        )
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { dismiss() },
+                title = { Text(if (existing == null) "Add document" else "Edit document") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = name.orEmpty(),
+                            onValueChange = { name = it },
+                            enabled = name != null,
+                            label = { Text("Document name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Insurance", "RC Book", "Driving License", "PUC", "Revenue License").forEach { preset ->
+                                FilterChip(
+                                    selected = name == preset,
+                                    onClick = { name = preset },
+                                    enabled = name != null,
+                                    label = { Text(preset) }
+                                )
+                            }
+                        }
+                        GarageDateField("Expiry date", expiryDateStr, allowClear = true, allowFuture = true) {
+                            expiryDateStr = it
+                        }
+                        if (existing != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(onClick = { docPicker.launch(arrayOf("application/pdf", "image/*")) }) {
+                                    Text(if (uri == null) "Replace file" else "File selected · Change")
+                                }
+                                TextButton(onClick = { confirmRemove = true }) {
+                                    Text("Remove document", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !name.isNullOrBlank(), onClick = {
+                        val title = name.orEmpty().trim()
+                        val expiryMs = if (expiryDateStr.isNotBlank()) {
+                            runCatching {
+                                LocalDate.parse(expiryDateStr).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            }.getOrDefault(0L)
+                        } else 0L
+                        if (existing != null) vm.editVaultDocument(existing.id, title, uri, expiryMs)
+                        else if (uri != null) vm.addVaultDocument(title, "Stored locally · Tap to open", uri, expiryMs)
+                        dismiss()
+                    }) { Text(if (existing == null) "Add" else "Save") }
+                },
+                dismissButton = { TextButton(onClick = { dismiss() }) { Text("Cancel") } }
+            )
+        }
     }
 
     WarmScreenShell(
@@ -1113,8 +1173,7 @@ fun DocumentVaultScreen(
                         }
                         Surface(
                             modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
-                                val oneYear = System.currentTimeMillis() + 365L * 86_400_000L
-                                vm.setDocumentExpiry(doc.id, oneYear)
+                                vm.setDocumentExpiry(doc.id, doc.extendedExpiryByOneYear())
                             },
                             shape = RoundedCornerShape(999.dp),
                             color = colors.bento

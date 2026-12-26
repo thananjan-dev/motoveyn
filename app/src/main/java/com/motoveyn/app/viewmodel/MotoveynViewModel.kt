@@ -1,9 +1,14 @@
 package com.motoveyn.app.viewmodel
 
 import java.time.LocalDate
+import android.Manifest
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
 import androidx.core.net.toUri
@@ -53,11 +58,17 @@ import com.motoveyn.app.tracking.LiveRideStatus
 import com.motoveyn.app.tracking.RideAndParkingManager
 import com.motoveyn.app.widget.MotoveynWidgetProvider
 import com.motoveyn.app.model.afterServiceChange
+import com.motoveyn.app.model.formatSosLocationMessage
+import com.motoveyn.app.model.recalculateFuelMileage
 import com.motoveyn.app.model.recalculateMaintenance
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -69,10 +80,12 @@ import java.util.UUID
 data class HardwareReadiness(
     val bluetoothOn: Boolean = false,
     val locationOn: Boolean = false,
+    val locationPermissionGranted: Boolean = false,
     val notificationAccessGranted: Boolean = false,
     val phoneBatteryPct: Int = 100
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MotoveynViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = MotoveynRepository(application)
@@ -125,7 +138,19 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _pendingSharedDestination = MutableStateFlow<String?>(null)
+    val pendingSharedDestination: StateFlow<String?> = _pendingSharedDestination.asStateFlow()
+
+    private val _foregroundActive = MutableStateFlow(true)
+    private val prefsReloadChannel = Channel<Unit>(Channel.CONFLATED)
+
+    // Strong reference required because Android holds SharedPreferences listeners weakly.
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        prefsReloadChannel.trySend(Unit)
+    }
+
     init {
+        repo.registerPrefsListener(prefsListener)
         // Wire handlebar M-button media controls when no call is active
         bleManager.onHandlebarShortPressNoCall = { togglePlayPause() }
         bleManager.onHandlebarLongPressNoCall = { skipNextTrack() }
@@ -141,11 +166,21 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         ReminderNotifier.checkAndNotify(getApplication(), _settings.value, _vaultDocs.value, _tyrePressure.value)
         MotoveynWidgetProvider.requestRefresh(getApplication())
 
-        // Poll real Android MediaSession + Hardware state every 2 seconds while app is alive
+        // Coalesce multi-key SharedPreferences writes into a single settings reload.
         viewModelScope.launch {
-            while (isActive) {
-                refreshLiveDeviceState()
-                delay(2000L)
+            prefsReloadChannel.consumeAsFlow().collect {
+                val latest = withContext(Dispatchers.IO) { repo.loadSettings() }
+                if (latest != _settings.value) _settings.value = latest
+            }
+        }
+        // Poll real Android MediaSession + Hardware state off the main thread while foregrounded.
+        viewModelScope.launch {
+            _foregroundActive.collectLatest { active ->
+                if (!active) return@collectLatest
+                while (isActive) {
+                    refreshLiveDeviceStateAsync()
+                    delay(2000L)
+                }
             }
         }
         // Surface real BLE connect/ready/disconnect/failure confirmations as floating banners
@@ -158,9 +193,44 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    override fun onCleared() {
+        repo.unregisterPrefsListener(prefsListener)
+        super.onCleared()
+    }
+
+    fun hasFineLocationPermission(): Boolean =
+        getApplication<Application>().checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun hasAnyLocationPermission(): Boolean {
+        val ctx = getApplication<Application>()
+        return ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun setPendingSharedDestination(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.isNotEmpty()) _pendingSharedDestination.value = cleaned
+    }
+
+    fun clearPendingSharedDestination() {
+        _pendingSharedDestination.value = null
+    }
+
+    fun setForegroundActive(active: Boolean) {
+        _foregroundActive.value = active
+    }
+
     fun refreshLiveDeviceState() {
-        _hardware.value = readHardwareReadiness()
-        mediaController.refresh()
+        viewModelScope.launch { refreshLiveDeviceStateAsync() }
+    }
+
+    private suspend fun refreshLiveDeviceStateAsync() {
+        val hw = withContext(Dispatchers.Default) {
+            mediaController.refresh()
+            readHardwareReadiness()
+        }
+        _hardware.value = hw
     }
 
     private fun readHardwareReadiness(): HardwareReadiness {
@@ -175,6 +245,7 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         return HardwareReadiness(
             bluetoothOn = bleManager.isBluetoothEnabled,
             locationOn = gpsOn,
+            locationPermissionGranted = hasFineLocationPermission(),
             notificationAccessGranted = notifOk,
             phoneBatteryPct = bleManager.readPhoneBatteryPct()
         )
@@ -371,14 +442,11 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addFuelEntry(refuelDate: LocalDate, liters: Double, expense: Double, odometerKm: Int) {
-        if (liters <= 0.0 || odometerKm <= 0) {
-            postBanner("Enter valid litres and odometer reading")
-            return
+    fun addFuelEntry(refuelDate: LocalDate, liters: Double, expense: Double, odometerKm: Int): Boolean {
+        if (!liters.isFinite() || liters <= 0.0 || !expense.isFinite() || expense < 0.0 || odometerKm <= 0) {
+            postBanner("Enter valid litres, expense and odometer reading")
+            return false
         }
-        val prevOdo = _fuelEntries.value.maxOfOrNull { it.odometerKm }
-        val delta = if (prevOdo != null && odometerKm > prevOdo) odometerKm - prevOdo else 0
-        val mpg = if (delta > 0) (delta / liters) else 0.0
         val entry = FuelEntry(
             id = UUID.randomUUID().toString(),
             dateLabel = refuelDate.recordLabel(),
@@ -386,9 +454,9 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             liters = liters,
             expense = expense,
             odometerKm = odometerKm,
-            mileageKmPerL = mpg
+            mileageKmPerL = 0.0
         )
-        val updated = listOf(entry) + _fuelEntries.value
+        val updated = recalculateFuelMileage(listOf(entry) + _fuelEntries.value)
         _fuelEntries.value = updated
         repo.saveFuelEntries(updated)
 
@@ -396,7 +464,9 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             val nextOdo = maxOf(s.odometerKm, odometerKm)
             recalculateMaintenance(s.copy(odometerKm = nextOdo), _serviceRecords.value)
         }
-        postBanner(if (mpg > 0) "Saved (${"%.1f".format(mpg)} km/L)" else "Baseline refuel saved")
+        val savedMpg = updated.firstOrNull { it.id == entry.id }?.mileageKmPerL ?: 0.0
+        postBanner(if (savedMpg > 0) "Saved (${"%.1f".format(savedMpg)} km/L)" else "Baseline refuel saved")
+        return true
     }
 
     // --- Real Persisted Repair Checklist ---
@@ -422,8 +492,11 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     // --- Real Document Vault (SAF OpenDocument URI Persistence + Viewer + Expiry) ---
     fun addVaultDocument(title: String, subtitle: String, uri: Uri, expiryEpochMs: Long = 0L) {
         val ctx = getApplication<Application>()
-        runCatching {
+        try {
             ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            postBanner("Cannot keep access to this file. Choose another copy.")
+            return
         }
         val doc = VaultDocument(UUID.randomUUID().toString(), title.trim(), subtitle, uri.toString(), expiryEpochMs)
         val updated = _vaultDocs.value + doc
@@ -433,8 +506,9 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         postBanner("Stored '$title' in Document Vault")
     }
 
-    fun editVaultDocument(docId: String, title: String, replacement: Uri?) {
+    fun editVaultDocument(docId: String, title: String, replacement: Uri?, expiryEpochMs: Long? = null) {
         if (title.isBlank()) return
+        val existing = _vaultDocs.value.firstOrNull { it.id == docId } ?: return
         if (replacement != null) {
             try {
                 getApplication<Application>().contentResolver.takePersistableUriPermission(
@@ -445,10 +519,49 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             }
         }
         val updated = _vaultDocs.value.map {
-            if (it.id == docId) it.renamed(title).copy(uriString = replacement?.toString() ?: it.uriString) else it
+            if (it.id == docId) {
+                it.renamed(title).copy(
+                    uriString = replacement?.toString() ?: it.uriString,
+                    expiryEpochMs = expiryEpochMs ?: it.expiryEpochMs
+                )
+            } else it
         }
         _vaultDocs.value = updated
         repo.saveVaultDocs(updated)
+        if (replacement != null && existing.uriString != null && existing.uriString != replacement.toString()) {
+            cleanupUnusedVaultUri(existing.uriString, updated)
+        }
+        if (expiryEpochMs != null) {
+            ReminderNotifier.checkAndNotify(getApplication(), _settings.value, updated, _tyrePressure.value)
+        }
+    }
+
+    private fun cleanupUnusedVaultUri(uriString: String, remaining: List<VaultDocument>) {
+        if (remaining.any { it.uriString == uriString }) return
+        val ctx = getApplication<Application>()
+        val uri = uriString.toUri()
+        val ownAuthority = "${ctx.packageName}.fileprovider"
+        if (uri.scheme == "content" && uri.authority == ownAuthority) {
+            val rawPath = uri.path.orEmpty()
+            val prefix = "/app_files/"
+            if (rawPath.startsWith(prefix)) {
+                runCatching {
+                    val vaultRoot = File(ctx.filesDir, "vault").canonicalFile
+                    val target = File(ctx.filesDir, rawPath.removePrefix(prefix)).canonicalFile
+                    if (target.path.startsWith(vaultRoot.path + File.separator)) {
+                        target.delete()
+                        val parent = target.parentFile
+                        if (parent != null && parent != vaultRoot && parent.list().isNullOrEmpty()) {
+                            parent.delete()
+                        }
+                    }
+                }
+            }
+        } else if (uri.scheme == "content") {
+            runCatching {
+                ctx.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
     }
 
     fun setDocumentExpiry(docId: String, expiryEpochMs: Long) {
@@ -477,9 +590,12 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeVaultDocument(id: String) {
+        val target = _vaultDocs.value.firstOrNull { it.id == id } ?: return
         val updated = _vaultDocs.value.filterNot { it.id == id }
         _vaultDocs.value = updated
         repo.saveVaultDocs(updated)
+        target.uriString?.let { cleanupUnusedVaultUri(it, updated) }
+        postBanner("Removed '${target.title}' from Document Vault")
     }
 
     private val _backupBusy = MutableStateFlow(false)
@@ -622,12 +738,41 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // --- Real Emergency Dialer ---
+    // --- Real Emergency Dialer & Live GPS Share ---
     fun dialEmergency(number: String) {
         val intent = Intent(Intent.ACTION_DIAL, "tel:$number".toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { getApplication<Application>().startActivity(intent) }
+    }
+
+    fun shareLiveLocation() {
+        val ctx = getApplication<Application>()
+        if (!hasAnyLocationPermission()) {
+            postBanner("Allow Location access to share GPS coordinates")
+            return
+        }
+        rideManager.requestCurrentLocation { loc ->
+            if (loc == null) {
+                postBanner("No GPS fix yet. Turn on Location and try again.")
+                return@requestCurrentLocation
+            }
+            val msg = formatSosLocationMessage(loc.latitude, loc.longitude)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, msg)
+                putExtra(Intent.EXTRA_SUBJECT, "Live GPS Location")
+            }
+            val chooser = Intent.createChooser(sendIntent, "Share live GPS location").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val shared = runCatching { ctx.startActivity(chooser); true }.getOrDefault(false)
+            if (!shared) {
+                val cb = ctx.getSystemService(ClipboardManager::class.java)
+                cb?.setPrimaryClip(ClipData.newPlainText("GPS Location", msg))
+                postBanner("Copied GPS coordinates to clipboard")
+            }
+        }
     }
 
     // --- Real PII-Redacted BLE Debug Log Export (Downloads + Share Sheet) ---
@@ -741,8 +886,17 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         postBanner("Navigation stopped · Cluster LCD cleared")
     }
 
-    fun answerCall() = MotoveynNotificationListener.answerLiveCall(bleManager)
-    fun declineCall() = MotoveynNotificationListener.declineLiveCall(bleManager)
+    fun answerCall() {
+        if (!MotoveynNotificationListener.answerLiveCall(getApplication(), bleManager)) {
+            postBanner("Allow Phone access in Calls & messages to answer calls")
+        }
+    }
+
+    fun declineCall() {
+        if (!MotoveynNotificationListener.declineLiveCall(getApplication(), bleManager)) {
+            postBanner("Allow Phone access in Calls & messages to decline calls")
+        }
+    }
 
     fun postBanner(msg: String) { _statusBanner.value = msg }
     fun clearBanner() { _statusBanner.value = null }

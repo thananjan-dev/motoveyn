@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +144,27 @@ fun HomeScreen(
     val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
     val estRangeKm = if (avgMpg > 0) (avgMpg * settings.tankLiters).toInt() else 0
 
+    var pendingPinAfterGrant by remember { mutableStateOf(false) }
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        vm.refreshLiveDeviceState()
+        val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val anyGranted = fineGranted || results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (fineGranted) {
+            vm.bleManager.refreshRideService()
+        }
+        val shouldPin = pendingPinAfterGrant
+        pendingPinAfterGrant = false
+        if (shouldPin && anyGranted) {
+            vm.pinBikeNow()
+        } else if (!fineGranted) {
+            vm.postBanner("Allow precise location for ride logging and parking pin")
+        }
+    }
+    val needsLocationPerm = !hw.locationPermissionGranted &&
+        (settings.autoRideLoggingEnabled || settings.autoParkingPinEnabled)
+
     WarmScreenShell(
         title = "Pulsar NS200", root = true,
         headerStatus = {
@@ -176,10 +198,18 @@ fun HomeScreen(
                 Modifier.weight(1f).clickable { onNavigate("fuel") }.padding(start = 18.dp))
         }
         NavigationSummary(nav, settings.navProvider.label) { onNavigate("navhub") }
-        if (!hw.bluetoothOn || !hw.locationOn || !hw.notificationAccessGranted) {
+        if (!hw.bluetoothOn || !hw.locationOn || !hw.notificationAccessGranted || needsLocationPerm) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!hw.bluetoothOn) SetupAction("Turn on Bluetooth", Modifier.weight(1f)) { vm.openBluetoothSettings() }
-                if (!hw.locationOn) SetupAction("Turn on location", Modifier.weight(1f)) { vm.openLocationSettings() }
+                if (!hw.locationPermissionGranted) {
+                    SetupAction("Allow location", Modifier.weight(1f)) {
+                        locationPermLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        )
+                    }
+                } else if (!hw.locationOn) {
+                    SetupAction("Turn on location", Modifier.weight(1f)) { vm.openLocationSettings() }
+                }
                 if (!hw.notificationAccessGranted) SetupAction("Allow notifications", Modifier.weight(1f)) { vm.openNotificationListenerSettings() }
             }
         }
@@ -262,7 +292,20 @@ fun HomeScreen(
                 "Parked $time · ${pin.label.ifBlank { "GPS saved" }}"
             } ?: "Save your current parking location",
             trailingText = if (parkingPin == null) "Pin now" else "Walk back",
-            onClick = { if (parkingPin == null) vm.pinBikeNow() else vm.openWalkBackToBike() })
+            onClick = {
+                if (parkingPin == null) {
+                    if (!vm.hasFineLocationPermission()) {
+                        pendingPinAfterGrant = true
+                        locationPermLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        )
+                    } else {
+                        vm.pinBikeNow()
+                    }
+                } else {
+                    vm.openWalkBackToBike()
+                }
+            })
         if (parkingPin != null) TextButton(onClick = { vm.clearParkingPin() }) { Text("Clear parking pin") }
 
         MinimalListCard(if (colors.isDark) RideIcons.LightMode else RideIcons.DarkMode,
@@ -298,11 +341,11 @@ fun CallBridgeScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { vm.openNotificationListenerSettings() },
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xFFFCE8E6)
+                color = colors.errorContainer
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Notification Access Required", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB3261E))
-                    Text("Tap here to enable Motoveyn so WhatsApp calls can mirror caller ID & handlebar controls to your NS200 LCD.", fontSize = 11.sp, color = Color(0xFF7A1C16))
+                    Text("Notification Access Required", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onErrorContainer)
+                    Text("Tap here to enable Motoveyn so WhatsApp calls can mirror caller ID & handlebar controls to your NS200 LCD.", fontSize = 11.sp, color = colors.onErrorContainer.copy(alpha = 0.88f))
                 }
             }
         }
@@ -405,8 +448,18 @@ fun NavigationHubScreen(
     val nav by vm.liveNav.collectAsState()
     val isTbtActive by vm.isTbtActive.collectAsState()
     val recents by vm.recentDestinations.collectAsState()
+    val pendingDest by vm.pendingSharedDestination.collectAsState()
     var searchQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<NavigationShortcut?>(null) }
+
+    LaunchedEffect(pendingDest) {
+        val dest = pendingDest
+        if (!dest.isNullOrBlank()) {
+            searchQuery = dest
+            vm.clearPendingSharedDestination()
+            vm.postBanner("Destination loaded. Tap Start Navigation to ride.")
+        }
+    }
 
     fun navigate(query: String) {
         val shortcut = NavigationShortcut.fromQuery(query)
@@ -562,11 +615,18 @@ fun BleScannerScreen(
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val granted = results.values.any { it }
-        if (granted) {
+        vm.refreshLiveDeviceState()
+        vm.bleManager.refreshRideService()
+        val btGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            results[Manifest.permission.BLUETOOTH_SCAN] == true &&
+                results[Manifest.permission.BLUETOOTH_CONNECT] == true
+        } else {
+            results[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        }
+        if (btGranted) {
             vm.bleManager.startScan()
         } else {
-            vm.postBanner("Bluetooth & Location permissions are needed to scan BLE")
+            vm.postBanner("Bluetooth permissions are needed to scan BLE")
         }
     }
 
@@ -575,6 +635,10 @@ fun BleScannerScreen(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 add(Manifest.permission.BLUETOOTH_SCAN)
                 add(Manifest.permission.BLUETOOTH_CONNECT)
+                if (settings.autoRideLoggingEnabled || settings.autoParkingPinEnabled) {
+                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
             } else {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
@@ -603,11 +667,11 @@ fun BleScannerScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { vm.openBluetoothSettings() },
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xFFFCE8E6)
+                color = colors.errorContainer
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Bluetooth is OFF", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB3261E))
-                    Text("Tap here to turn on Bluetooth before scanning.", fontSize = 11.sp, color = Color(0xFF7A1C16))
+                    Text("Bluetooth is OFF", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onErrorContainer)
+                    Text("Tap here to turn on Bluetooth before scanning.", fontSize = 11.sp, color = colors.onErrorContainer.copy(alpha = 0.88f))
                 }
             }
         }

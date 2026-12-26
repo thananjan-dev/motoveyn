@@ -1,9 +1,11 @@
 package com.motoveyn.app.model
 
 import android.app.PendingIntent
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 enum class Maneuver(val opcode: Byte, val label: String) {
@@ -87,7 +89,8 @@ data class ActiveCallState(
     val callerNumber: String = "",
     val source: CallSource = CallSource.NONE,
     val answerIntent: PendingIntent? = null,
-    val declineIntent: PendingIntent? = null
+    val declineIntent: PendingIntent? = null,
+    val isSimulated: Boolean = false
 ) {
     val hasCall: Boolean get() = isRinging || isActive
     val lcdDisplayName: String
@@ -132,6 +135,34 @@ internal fun LocalDate.recordLabel(): String = format(DateTimeFormatter.ofPatter
 
 internal fun LocalDate.recordTimestamp(zone: ZoneId = ZoneId.systemDefault()): Long =
     atStartOfDay(zone).toInstant().toEpochMilli()
+
+internal fun formatSosLocationMessage(lat: Double, lon: Double): String {
+    val latStr = String.format(Locale.US, "%.6f", lat)
+    val lonStr = String.format(Locale.US, "%.6f", lon)
+    return "My live GPS location (Motoveyn SOS): https://maps.google.com/?q=$latStr,$lonStr ($latStr, $lonStr)"
+}
+
+internal fun recalculateFuelMileage(entries: List<FuelEntry>): List<FuelEntry> {
+    if (entries.isEmpty()) return emptyList()
+    val sorted = entries.sortedWith(
+        compareBy<FuelEntry> { it.odometerKm }
+            .thenBy { it.timestampMs }
+            .thenBy { it.id }
+    )
+    val recomputed = HashMap<String, FuelEntry>(sorted.size)
+    var prev: FuelEntry? = null
+    for (entry in sorted) {
+        val delta = if (prev != null && entry.odometerKm > prev.odometerKm) {
+            entry.odometerKm - prev.odometerKm
+        } else {
+            0
+        }
+        val mpg = if (delta > 0 && entry.liters > 0.0) delta / entry.liters else 0.0
+        recomputed[entry.id] = entry.copy(mileageKmPerL = mpg)
+        prev = entry
+    }
+    return entries.map { recomputed[it.id] ?: it }
+}
 
 data class FuelEntry(
     val id: String,
@@ -202,6 +233,18 @@ data class VaultDocument(
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return this
         return copy(title = trimmed)
+    }
+
+    fun extendedExpiryByOneYear(
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val baseDate = if (expiryEpochMs > nowMs) {
+            Instant.ofEpochMilli(expiryEpochMs).atZone(zone).toLocalDate()
+        } else {
+            Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        }
+        return baseDate.plusYears(1).atStartOfDay(zone).toInstant().toEpochMilli()
     }
 }
 

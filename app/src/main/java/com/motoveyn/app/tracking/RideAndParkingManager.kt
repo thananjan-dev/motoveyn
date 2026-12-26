@@ -7,6 +7,7 @@ import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import androidx.core.net.toUri
 import android.os.Bundle
 import android.os.Looper
@@ -202,6 +203,29 @@ class RideAndParkingManager private constructor(private val context: Application
                 true
             }.getOrDefault(false)
         }
+    }
+
+    fun requestCurrentLocation(onResult: (Location?) -> Unit) {
+        val cached = lastLocation ?: bestLastKnownLocation()
+        if (cached != null && (System.currentTimeMillis() - cached.time) <= 120_000L) {
+            onResult(cached)
+            return
+        }
+        val mgr = locationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mgr != null) {
+            val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .firstOrNull { p -> runCatching { mgr.isProviderEnabled(p) }.getOrDefault(false) }
+            if (provider != null) {
+                val requested = runCatching {
+                    mgr.getCurrentLocation(provider, null, context.mainExecutor) { fresh ->
+                        onResult(fresh ?: cached)
+                    }
+                    true
+                }.getOrDefault(false)
+                if (requested) return
+            }
+        }
+        onResult(cached)
     }
 
     private fun bestLastKnownLocation(): Location? {

@@ -13,6 +13,9 @@ import java.io.OutputStream
 import java.util.UUID
 
 internal class MotoveynBackup(private val context: Context) {
+    private companion object {
+        val EXT_REGEX = Regex("[A-Za-z0-9]{1,10}")
+    }
     private val main = "motoveyn_store_v1"
     private val stores = listOf(main, "motoveyn_ble", "ride_diagnostics", "motoveyn_reminder_throttle")
         .associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
@@ -63,6 +66,7 @@ internal class MotoveynBackup(private val context: Context) {
     }
 
     fun export(output: OutputStream, password: String) {
+        RideDiagnostics.flush(context)
         val manifest = JSONObject().put("version", 3)
         val snapshot = stores.getValue(main).all.toMutableMap()
         val docs = JSONArray(snapshot["vault_json"] as? String ?: "[]")
@@ -108,7 +112,7 @@ internal class MotoveynBackup(private val context: Context) {
                     doc.getString("subtitle")
                     val mime = doc.optString("mime")
                     val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-                        ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) } ?: "bin"
+                        ?.takeIf { EXT_REGEX.matches(it) } ?: "bin"
                     val target = File(dir, "$index.$ext")
                     val uri = FileProvider.getUriForFile(context, authority, target)
                     doc.put("uriString", uri.toString())

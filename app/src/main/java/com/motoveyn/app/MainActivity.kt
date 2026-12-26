@@ -1,5 +1,6 @@
 package com.motoveyn.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,11 +33,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.motoveyn.app.model.SharedDestinationParser
 import com.motoveyn.app.ui.components.EaseOutSnappy
 import com.motoveyn.app.ui.components.MotoveynBottomBar
 import com.motoveyn.app.ui.components.LocalTabReselection
@@ -64,18 +70,53 @@ import com.motoveyn.app.viewmodel.MotoveynViewModel
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    private var incomingDestination by mutableStateOf<String?>(null)
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val parsed = when (intent.action) {
+            Intent.ACTION_VIEW -> SharedDestinationParser.parseGeoUri(intent.dataString)
+            Intent.ACTION_SEND -> if (intent.type?.startsWith("text/") == true || intent.type == null) {
+                SharedDestinationParser.parseSharedText(intent.getStringExtra(Intent.EXTRA_TEXT))
+            } else {
+                null
+            }
+            else -> null
+        }
+        if (!parsed.isNullOrBlank()) {
+            incomingDestination = parsed
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // Retry while-in-use location after the rider grants access or returns from GPS settings.
         com.motoveyn.app.ble.MotoveynBleManager.getInstance(this).refreshRideService()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
         enableEdgeToEdge()
         setContent {
             val vm: MotoveynViewModel = viewModel()
             val settings by vm.settings.collectAsState()
+
+            LaunchedEffect(incomingDestination) {
+                val dest = incomingDestination
+                if (!dest.isNullOrBlank()) {
+                    vm.setPendingSharedDestination(dest)
+                    incomingDestination = null
+                }
+            }
 
             MotoveynTheme(
                 darkTheme = settings.oledDarkMode,
@@ -99,11 +140,32 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
     val currentRoute = backStack?.destination?.route ?: "home"
     val banner by vm.statusBanner.collectAsState()
 
-    // Brief animated Motoveyn brand reveal on cold launch (850ms)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> vm.setForegroundActive(true)
+                Lifecycle.Event.ON_STOP -> vm.setForegroundActive(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Brief animated Motoveyn brand reveal on cold launch (420ms)
     var showSplash by remember { mutableStateOf(true) }
+    val pendingSharedDest by vm.pendingSharedDestination.collectAsState()
     LaunchedEffect(Unit) {
-        delay(850)
+        delay(420)
         showSplash = false
+    }
+
+    LaunchedEffect(pendingSharedDest) {
+        if (!pendingSharedDest.isNullOrBlank()) {
+            showSplash = false
+            navController.navigate("navhub") { launchSingleTop = true }
+        }
     }
 
     LaunchedEffect(banner) {

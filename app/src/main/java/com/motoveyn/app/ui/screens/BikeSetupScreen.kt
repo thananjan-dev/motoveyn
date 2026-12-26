@@ -2,11 +2,13 @@ package com.motoveyn.app.ui.screens
 
 import com.motoveyn.app.ui.components.RideIcons
 import android.app.DatePickerDialog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,7 +60,12 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
         vm.saveBikeSetup(purchase, odometer, reading, type, serviced)
         if (!firstRun) onClose()
     }
-    Box(Modifier.imePadding()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .then(if (firstRun) Modifier.navigationBarsPadding() else Modifier)
+    ) {
         WarmScreenShell(
             title = "Bike details",
             topIcon1 = if (firstRun) RideIcons.Close else RideIcons.ArrowBack,
@@ -118,7 +125,13 @@ private fun KmField(label: String, value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-internal fun GarageDateField(label: String, value: String, allowClear: Boolean = true, onChange: (String) -> Unit) {
+internal fun GarageDateField(
+    label: String,
+    value: String,
+    allowClear: Boolean = true,
+    allowFuture: Boolean = false,
+    onChange: (String) -> Unit
+) {
     val colors = LocalMotoveynColors.current
     val context = LocalContext.current
     val date = runCatching { LocalDate.parse(value) }.getOrNull()
@@ -130,7 +143,7 @@ internal fun GarageDateField(label: String, value: String, allowClear: Boolean =
             DatePickerDialog(context, theme, { _, year, month, day ->
                 onChange(LocalDate.of(year, month + 1, day).toString())
             }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
-                datePicker.maxDate = System.currentTimeMillis()
+                if (!allowFuture) datePicker.maxDate = System.currentTimeMillis()
                 if (allowClear && date != null) setButton(DatePickerDialog.BUTTON_NEUTRAL, "Clear") { _, _ -> onChange("") }
                 show()
             }

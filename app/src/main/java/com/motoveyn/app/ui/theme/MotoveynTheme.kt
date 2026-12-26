@@ -35,7 +35,9 @@ data class MotoveynColors(
     val isDark: Boolean,
     val action: Color = Color(0xFFFF8D4D),
     val onAction: Color = Color(0xFF241508),
-    val dock: Color = if (isDark) Color(0xFF282A2E) else Color(0xFFF4F3F0)
+    val dock: Color = if (isDark) Color(0xFF282A2E) else Color(0xFFF4F3F0),
+    val errorContainer: Color = Color(0xFFFCE8E6),
+    val onErrorContainer: Color = Color(0xFF7A1C16)
 )
 
 val LocalMotoveynColors = staticCompositionLocalOf {
@@ -106,7 +108,9 @@ fun MotoveynTheme(
                 onAction = onPrimary,
                 ringTrack = surfaceContainerHighest,
                 lcdBg = if (darkTheme) Color(0xFF0B0C0D) else Color(0xFF242625),
-                isDark = darkTheme
+                isDark = darkTheme,
+                errorContainer = errorContainer,
+                onErrorContainer = onErrorContainer
             )
         }
     } else if (darkTheme) {
@@ -126,7 +130,9 @@ fun MotoveynTheme(
             onAccentContainer = Color(0xFFFFBC94),
             ringTrack = Color(0xFF2E2E34),
             lcdBg = Color(0xFF0B0C0D),
-            isDark = true
+            isDark = true,
+            errorContainer = Color(0xFF3B1214),
+            onErrorContainer = Color(0xFFFFB4AB)
         )
     } else {
         MotoveynColors(
@@ -145,7 +151,9 @@ fun MotoveynTheme(
             onAccentContainer = Color(0xFF833108),
             ringTrack = Color(0xFFFFFFFF),
             lcdBg = Color(0xFF242625),
-            isDark = false
+            isDark = false,
+            errorContainer = Color(0xFFFCE8E6),
+            onErrorContainer = Color(0xFF7A1C16)
         )
     }
 

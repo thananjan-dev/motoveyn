@@ -2,6 +2,7 @@ package com.motoveyn.app.data
 
 import androidx.core.content.edit
 import android.content.Context
+import android.content.SharedPreferences
 import com.motoveyn.app.model.AppSettingsState
 import com.motoveyn.app.model.ClusterMode
 import com.motoveyn.app.model.CurrencyOption
@@ -29,6 +30,14 @@ class MotoveynRepository(context: Context) {
     private val ownProvider = "${context.packageName}.fileprovider"
 
     private val prefs = context.getSharedPreferences("motoveyn_store_v1", Context.MODE_PRIVATE)
+
+    fun registerPrefsListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterPrefsListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    }
 
     fun shortcutAddress(shortcut: NavigationShortcut): String =
         prefs.getString("shortcut_${shortcut.name}", null).orEmpty()
@@ -239,23 +248,25 @@ class MotoveynRepository(context: Context) {
         prefs.edit { putString("recents_json", arr.toString()) }
     }
 
+    private fun parseServiceRecordsJson(raw: String): List<ServiceRecord> = runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            ServiceRecord(
+                id = o.getString("id"),
+                type = runCatching { ServiceType.valueOf(o.getString("type")) }.getOrDefault(ServiceType.OTHER),
+                dateLabel = o.getString("dateLabel"),
+                timestampMs = o.getLong("timestampMs"),
+                odometerKm = o.getInt("odometerKm"),
+                cost = o.optDouble("cost", 0.0),
+                notes = o.optString("notes", "")
+            )
+        }
+    }.getOrDefault(emptyList())
+
     fun loadServiceRecords(): List<ServiceRecord> {
         val raw = prefs.getString("service_records_json", null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                ServiceRecord(
-                    id = o.getString("id"),
-                    type = runCatching { ServiceType.valueOf(o.getString("type")) }.getOrDefault(ServiceType.OTHER),
-                    dateLabel = o.getString("dateLabel"),
-                    timestampMs = o.getLong("timestampMs"),
-                    odometerKm = o.getInt("odometerKm"),
-                    cost = o.optDouble("cost", 0.0),
-                    notes = o.optString("notes", "")
-                )
-            }
-        }.getOrDefault(emptyList())
+        return parseServiceRecordsJson(raw)
     }
 
     fun saveServiceRecords(records: List<ServiceRecord>, settings: AppSettingsState) {
@@ -391,7 +402,30 @@ class MotoveynRepository(context: Context) {
                         uri.authority != ownProvider))
                 }
             }
-            prefs.edit {
+            val serviceRecords = if (o.has("service_records_json")) {
+                parseServiceRecordsJson(o.getString("service_records_json"))
+            } else {
+                emptyList()
+            }
+            val cur = o.optString("currency", "LKR")
+            val currency = if (cur == "LKR" || cur == "INR") CurrencyOption.valueOf(cur) else CurrencyOption.LKR
+            val baseSettings = AppSettingsState(
+                odometerKm = if (o.has("odometerKm")) o.getInt("odometerKm") else 0,
+                currency = currency,
+                petrolPriceLkr = currency.defaultPetrolPrice,
+                purchaseDate = if (o.has("purchaseDate")) o.getString("purchaseDate") else "",
+                bikeSetupComplete = true,
+                serviceBaselineKm = o.optInt("serviceBaselineKm", -1),
+                manualBaseline = false,
+                baselineWasFull = o.optBoolean("baselineWasFull", true),
+                lastChainLubeOdoKm = -1,
+                lastEngineOilOdoKm = -1,
+                lastAirFilterOdoKm = -1
+            )
+            val recalculated = recalculateMaintenance(baseSettings, serviceRecords)
+            prefs.edit(commit = true) {
+                clear()
+                writeSettings(recalculated)
                 if (o.has("fuel_json")) putString("fuel_json", o.getString("fuel_json"))
                 if (o.has("service_records_json")) putString("service_records_json", o.getString("service_records_json"))
                 if (o.has("repairs_json")) putString("repairs_json", o.getString("repairs_json"))
@@ -400,18 +434,9 @@ class MotoveynRepository(context: Context) {
                 if (o.has("ride_trips_json")) putString("ride_trips_json", o.getString("ride_trips_json"))
                 val pin = o.optString("parking_pin_json", "")
                 if (pin.isNotBlank()) putString("parking_pin_json", pin)
-                else if (o.has("parking_pin_json")) remove("parking_pin_json")
                 if (o.has("tyre_front_psi")) putFloat("tyre_front_psi", o.getDouble("tyre_front_psi").toFloat())
                 if (o.has("tyre_rear_psi")) putFloat("tyre_rear_psi", o.getDouble("tyre_rear_psi").toFloat())
                 if (o.has("tyre_last_checked_ms")) putLong("tyre_last_checked_ms", o.getLong("tyre_last_checked_ms"))
-                val cur = o.optString("currency", "LKR")
-                if (cur == "LKR" || cur == "INR") putString("currency", cur)
-                if (o.has("purchaseDate")) putString("purchaseDate", o.getString("purchaseDate"))
-                putBoolean("bikeSetupComplete", true)
-                putInt("serviceBaselineKm", o.optInt("serviceBaselineKm", -1))
-                remove("manualBaseline")
-                putBoolean("baselineWasFull", o.optBoolean("baselineWasFull", true))
-                if (o.has("odometerKm")) putInt("odometerKm", o.getInt("odometerKm"))
             }
             true
         }.getOrDefault(false)

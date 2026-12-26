@@ -84,4 +84,19 @@ class ServiceScheduleTest {
         val state = manual.afterServiceChange(listOf(new), null, new)
         assertEquals(ServiceType.NORMAL_SERVICE, state.nextService(listOf(new))?.type)
     }
+
+    @Test fun legacyRestoreRecalculatesAllMaintenanceFromRestoredRecords() {
+        val clean = AppSettingsState(odometerKm = 12_000, bikeSetupComplete = true)
+        val records = listOf(
+            record(10_000, ServiceType.FULL_SERVICE),
+            record(11_200, ServiceType.ENGINE_OIL)
+        )
+        val recalculated = recalculateMaintenance(clean, records)
+        assertEquals(10_000, recalculated.lastChainLubeOdoKm)
+        assertEquals(2_000, recalculated.chainLubeKmSince)
+        assertEquals(11_200, recalculated.lastEngineOilOdoKm)
+        assertEquals(800, recalculated.engineOilKmSince)
+        assertEquals(10_000, recalculated.lastAirFilterOdoKm)
+        assertEquals(2_000, recalculated.airFilterKmSince)
+    }
 }

@@ -1,6 +1,7 @@
 package com.motoveyn.app.ble
 
 import androidx.core.content.edit
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -19,6 +20,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
@@ -121,9 +123,12 @@ class MotoveynBleManager private constructor(private val context: Application) {
     private var alertsChar: BluetoothGattCharacteristic? = null
     private var buttonChar: BluetoothGattCharacteristic? = null
 
+    private val gattLock = Any()
     private var retryPending = false
     private val resumeWrites = Runnable {
-        retryPending = false
+        synchronized(gattLock) {
+            retryPending = false
+        }
         processNextWrite()
     }
     private val writeQueue = ConcurrentLinkedDeque<QueuedWrite>()
@@ -159,6 +164,8 @@ class MotoveynBleManager private constructor(private val context: Application) {
     private var missedCallCount: Int = 0
     private var lastWrittenOp: Int? = null
     private var activeTbt: ActiveTbtState? = null
+    @Volatile
+    private var activeTbtPacket: ByteArray? = null
     private var isTbtStreaming = false
 
     private val discoveredMap = LinkedHashMap<String, DiscoveredBike>()
@@ -196,6 +203,8 @@ class MotoveynBleManager private constructor(private val context: Application) {
     val packetLogs: StateFlow<List<PacketLogEntry>> = _packetLogs.asStateFlow()
 
     val isBluetoothEnabled: Boolean get() = adapter?.isEnabled == true
+    val isAutoConnectLoopActive: Boolean get() = autoConnectLoopActive
+    val isUserDisconnected: Boolean get() = userRequestedDisconnect
     val savedBikeAddress: String? get() = prefs.getString("saved_mac", null)
     val savedBikeName: String? get() = prefs.getString("saved_name", null)
 
@@ -251,17 +260,25 @@ class MotoveynBleManager private constructor(private val context: Application) {
     }
 
     private val writeTimeoutWatchdog = Runnable {
-        if (isWriting) {
-            isWriting = false
-            processNextWrite()
+        var shouldAdvance = false
+        synchronized(gattLock) {
+            if (isWriting) {
+                isWriting = false
+                shouldAdvance = true
+            }
         }
+        if (shouldAdvance) processNextWrite()
     }
 
     private val ctlReadTimeoutWatchdog = Runnable {
-        if (ctlReadPending) {
-            ctlReadPending = false
-            processNextWrite()
+        var shouldAdvance = false
+        synchronized(gattLock) {
+            if (ctlReadPending) {
+                ctlReadPending = false
+                shouldAdvance = true
+            }
         }
+        if (shouldAdvance) processNextWrite()
     }
 
     private val autoScanTimeoutRunnable = Runnable {
@@ -291,20 +308,24 @@ class MotoveynBleManager private constructor(private val context: Application) {
 
     private val ctlPollRunnable = object : Runnable {
         override fun run() {
-            if (!isLinkReady || _linkState.value != BleLinkState.CONNECTED) return
-            val gatt = activeGatt
-            val ch = buttonChar
-            if (gatt != null && ch != null && !isWriting && !ctlReadPending && !retryPending && writeQueue.isEmpty()) {
-                ctlReadPending = true
-                mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
-                mainHandler.postDelayed(ctlReadTimeoutWatchdog, 1500L)
-                val started = runCatching { gatt.readCharacteristic(ch) }.getOrDefault(false)
-                if (!started) {
-                    ctlReadPending = false
+            var reschedule = false
+            synchronized(gattLock) {
+                if (!isLinkReady || _linkState.value != BleLinkState.CONNECTED) return
+                reschedule = true
+                val gatt = activeGatt
+                val ch = buttonChar
+                if (gatt != null && ch != null && !isWriting && !ctlReadPending && !retryPending && writeQueue.isEmpty()) {
+                    ctlReadPending = true
                     mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
+                    mainHandler.postDelayed(ctlReadTimeoutWatchdog, 1500L)
+                    val started = runCatching { gatt.readCharacteristic(ch) }.getOrDefault(false)
+                    if (!started) {
+                        ctlReadPending = false
+                        mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
+                    }
                 }
             }
-            mainHandler.postDelayed(this, CTL_POLL_MS)
+            if (reschedule) mainHandler.postDelayed(this, CTL_POLL_MS)
         }
     }
 
@@ -312,18 +333,18 @@ class MotoveynBleManager private constructor(private val context: Application) {
         override fun run() {
             val state = activeTbt
             if (!isTbtStreaming || state == null) return
+            val packet = activeTbtPacket ?: OtcPacketBuilder.buildTbtPacket(
+                maneuver = state.maneuver,
+                distanceMeters = state.distanceMeters,
+                totalDistanceMeters = state.totalDistanceMeters,
+                etaHour12 = state.etaHour12,
+                etaMinute = state.etaMinute,
+                isPm = state.isPm,
+                streetName = state.streetName,
+                roundaboutExit = state.roundaboutExit,
+                enableBlinkUnder100m = state.enableBlink
+            ).also { activeTbtPacket = it }
             if (isLinkReady && System.currentTimeMillis() >= alertHoldUntilMs) {
-                val packet = OtcPacketBuilder.buildTbtPacket(
-                    maneuver = state.maneuver,
-                    distanceMeters = state.distanceMeters,
-                    totalDistanceMeters = state.totalDistanceMeters,
-                    etaHour12 = state.etaHour12,
-                    etaMinute = state.etaMinute,
-                    isPm = state.isPm,
-                    streetName = state.streetName,
-                    roundaboutExit = state.roundaboutExit,
-                    enableBlinkUnder100m = state.enableBlink
-                )
                 tbtChar?.let { ch -> enqueueWrite(ch, packet, priority = true) }
             }
             mainHandler.postDelayed(this, TBT_STREAM_CADENCE_MS)
@@ -613,35 +634,40 @@ class MotoveynBleManager private constructor(private val context: Application) {
     }
 
     private fun closeGattInternal() {
-        isLinkReady = false
-        lastWrittenOp = null
-        isTbtStreaming = false
-        isWriting = false
-        ctlReadPending = false
-        bootstrappedControls = false
-        lastControlBytes = null
+        val gattToClose: BluetoothGatt?
+        synchronized(gattLock) {
+            isLinkReady = false
+            lastWrittenOp = null
+            isTbtStreaming = false
+            activeTbtPacket = null
+            isWriting = false
+            ctlReadPending = false
+            bootstrappedControls = false
+            lastControlBytes = null
+            writeQueue.clear()
+            mainHandler.removeCallbacks(resumeWrites)
+            retryPending = false
+            alertHoldUntilMs = 0L
+            mainHandler.removeCallbacks(mtuFallbackRunnable)
+            mainHandler.removeCallbacks(heartbeatRunnable)
+            mainHandler.removeCallbacks(ctlPollRunnable)
+            mainHandler.removeCallbacks(tbtStreamRunnable)
+            mainHandler.removeCallbacks(writeTimeoutWatchdog)
+            mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
+            tbtChar = null
+            generalChar = null
+            missedCallChar = null
+            alertsChar = null
+            buttonChar = null
+            gattToClose = activeGatt
+            activeGatt = null
+        }
         _otcReady.value = false
         _negotiatedMtu.value = 23
-        writeQueue.clear()
-        mainHandler.removeCallbacks(resumeWrites)
-        retryPending = false
-        alertHoldUntilMs = 0L
-        mainHandler.removeCallbacks(mtuFallbackRunnable)
-        mainHandler.removeCallbacks(heartbeatRunnable)
-        mainHandler.removeCallbacks(ctlPollRunnable)
-        mainHandler.removeCallbacks(tbtStreamRunnable)
-        mainHandler.removeCallbacks(writeTimeoutWatchdog)
-        mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
-        tbtChar = null
-        generalChar = null
-        missedCallChar = null
-        alertsChar = null
-        buttonChar = null
-        activeGatt?.let { g ->
+        gattToClose?.let { g ->
             try { g.disconnect() } catch (_: Exception) {}
             try { g.close() } catch (_: Exception) {}
         }
-        activeGatt = null
     }
 
     fun sendTurnByTurn(
@@ -683,6 +709,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
             roundaboutExit = state.roundaboutExit,
             enableBlinkUnder100m = state.enableBlink
         )
+        activeTbtPacket = packet
 
         val blinkFlag = if (enableBlink && distanceMeters in 0..99 && maneuver != Maneuver.DESTINATION_REACHED) 1 else 0
         val ch = tbtChar
@@ -721,6 +748,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
     fun stopNavigation() {
         isTbtStreaming = false
         activeTbt = null
+        activeTbtPacket = null
         _isTbtActive.value = false
         mainHandler.removeCallbacks(tbtStreamRunnable)
         val ch = tbtChar
@@ -736,7 +764,9 @@ class MotoveynBleManager private constructor(private val context: Application) {
         } else {
             callerName
         }
-        writeQueue.removeAll { it.characteristic.uuid == GENERAL_CHAR_UUID }
+        synchronized(gattLock) {
+            writeQueue.removeAll { it.characteristic.uuid == GENERAL_CHAR_UUID }
+        }
         currentCallState = state
         currentCallerFormatted = if (state == CallState.NO_CALL || state == CallState.END_CALL) null else formatted
         dispatchGeneralPacket(isCallUpdate = true)
@@ -811,6 +841,39 @@ class MotoveynBleManager private constructor(private val context: Application) {
         }
     }
 
+    private fun answerCellularViaTelecom(): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return false
+        val telecom = telecomManager ?: return false
+        val ok = runCatching {
+            @Suppress("DEPRECATION")
+            telecom.acceptRingingCall()
+            true
+        }.getOrDefault(false)
+        if (!ok) return false
+        currentCallState = CallState.ACTIVE_CALL
+        dispatchGeneralPacket(isCallUpdate = true)
+        return true
+    }
+
+    private fun endCellularViaTelecom(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        if (context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return false
+        val telecom = telecomManager ?: return false
+        val ok = runCatching {
+            @Suppress("DEPRECATION")
+            telecom.endCall()
+        }.getOrDefault(false)
+        if (!ok) return false
+        currentCallState = CallState.NO_CALL
+        currentCallerFormatted = null
+        dispatchGeneralPacket(isCallUpdate = true)
+        return true
+    }
+
     private fun handleControlBytes(b: ByteArray) {
         if (b.size < 3) return
         val prev = lastControlBytes
@@ -848,17 +911,15 @@ class MotoveynBleManager private constructor(private val context: Application) {
                 logPacket("RX", "0x0A10", "HANDLEBAR SHORT-M ($accept) [call=${currentCallState.name}]", true)
                 if (currentCallState == CallState.INCOMING_CALL) {
                     val live = MotoveynNotificationListener.liveCall.value
-                    if (live.hasCall) {
-                        MotoveynNotificationListener.answerLiveCall(this)
+                    val answered = if (live.hasCall) {
+                        MotoveynNotificationListener.answerLiveCall(context, this)
                     } else {
-                        runCatching {
-                            @Suppress("DEPRECATION")
-                            telecomManager?.acceptRingingCall()
-                        }
-                        currentCallState = CallState.ACTIVE_CALL
-                        dispatchGeneralPacket(isCallUpdate = true)
+                        answerCellularViaTelecom()
                     }
-                    emitUiEvent("Handlebar M: Answered call")
+                    emitUiEvent(
+                        if (answered) "Handlebar M: Answered call"
+                        else "Allow Phone access in Calls & messages to answer calls"
+                    )
                 } else {
                     onHandlebarShortPressNoCall?.invoke()
                 }
@@ -873,20 +934,15 @@ class MotoveynBleManager private constructor(private val context: Application) {
                 logPacket("RX", "0x0A10", "HANDLEBAR LONG-M ($reject) [call=${currentCallState.name}]", true)
                 if (currentCallState == CallState.INCOMING_CALL || currentCallState == CallState.ACTIVE_CALL) {
                     val live = MotoveynNotificationListener.liveCall.value
-                    if (live.hasCall) {
-                        MotoveynNotificationListener.declineLiveCall(this)
+                    val declined = if (live.hasCall) {
+                        MotoveynNotificationListener.declineLiveCall(context, this)
                     } else {
-                        runCatching {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                @Suppress("DEPRECATION")
-                                telecomManager?.endCall()
-                            }
-                        }
-                        currentCallState = CallState.NO_CALL
-                        currentCallerFormatted = null
-                        dispatchGeneralPacket(isCallUpdate = true)
+                        endCellularViaTelecom()
                     }
-                    emitUiEvent("Handlebar Hold-M: Declined call")
+                    emitUiEvent(
+                        if (declined) "Handlebar Hold-M: Declined call"
+                        else "Allow Phone access in Calls & messages to decline calls"
+                    )
                 } else {
                     onHandlebarLongPressNoCall?.invoke()
                 }
@@ -903,67 +959,76 @@ class MotoveynBleManager private constructor(private val context: Application) {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
 
-        // Drop stale TBT writes so cluster always receives the freshest distance/maneuver
-        if (priority && char.uuid == TBT_NAV_CHAR_UUID) {
-            val iter = writeQueue.iterator()
-            while (iter.hasNext()) {
-                if (iter.next().characteristic.uuid == TBT_NAV_CHAR_UUID) iter.remove()
+        synchronized(gattLock) {
+            // Drop stale TBT writes so cluster always receives the freshest distance/maneuver
+            if (priority && char.uuid == TBT_NAV_CHAR_UUID) {
+                val iter = writeQueue.iterator()
+                while (iter.hasNext()) {
+                    if (iter.next().characteristic.uuid == TBT_NAV_CHAR_UUID) iter.remove()
+                }
             }
+            // A periodic heartbeat must never evict a call, missed call or message.
+            if (!priority) writeQueue.removeAll { !it.priority && it.characteristic.uuid == char.uuid }
+            writeQueue.add(QueuedWrite(char, payload, writeType, priority = priority))
         }
-        // A periodic heartbeat must never evict a call, missed call or message.
-        if (!priority) writeQueue.removeAll { !it.priority && it.characteristic.uuid == char.uuid }
-        writeQueue.add(QueuedWrite(char, payload, writeType, priority = priority))
         processNextWrite()
     }
 
-    @Synchronized
     private fun processNextWrite() {
-        // Never overlap a GATT write with an in-flight write or M-button characteristic read
-        if (isWriting || ctlReadPending || retryPending) return
-        val gatt = activeGatt ?: return
-        val item = writeQueue.poll() ?: return
+        var diagMsg: String? = null
+        var errorMsg: String? = null
+        var retryNext = false
+        synchronized(gattLock) {
+            // Never overlap a GATT write with an in-flight write or M-button characteristic read
+            if (isWriting || ctlReadPending || retryPending) return
+            val gatt = activeGatt ?: return
+            val item = writeQueue.poll() ?: return
 
-        isWriting = true
-        mainHandler.removeCallbacks(writeTimeoutWatchdog)
-        mainHandler.postDelayed(writeTimeoutWatchdog, 1500L)
-
-        val statusCode = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeCharacteristic(item.characteristic, item.data, item.writeType)
-            } else {
-                item.characteristic.writeType = item.writeType
-                @Suppress("DEPRECATION")
-                item.characteristic.value = item.data
-                @Suppress("DEPRECATION")
-                if (gatt.writeCharacteristic(item.characteristic)) BluetoothGatt.GATT_SUCCESS else -1
-            }
-        } catch (_: Exception) {
-            -1
-        }
-
-        if (item.characteristic.uuid == TBT_NAV_CHAR_UUID) {
-            val op = item.data[1].toInt() and 255
-            if (lastWrittenOp != op || statusCode != BluetoothGatt.GATT_SUCCESS) {
-                RideDiagnostics.record(context, "GATT write op=$op status=$statusCode")
-                lastWrittenOp = op
-            }
-        }
-        if (statusCode != BluetoothGatt.GATT_SUCCESS) {
-            isWriting = false
+            isWriting = true
             mainHandler.removeCallbacks(writeTimeoutWatchdog)
-            val maxRetries = if (statusCode == 201) 4 else 2
-            val backoffMs = if (statusCode == 201) 250L else 150L
-            if (item.attempts < maxRetries) {
-                item.attempts++
-                // Keep the retry visible to coalescing and disconnect cleanup.
-                writeQueue.addFirst(item)
-                retryPending = true
-                mainHandler.postDelayed(resumeWrites, backoffMs)
-            } else {
-                logPacket("TX", "ERR", "WRITE FAILED ${item.characteristic.uuid.toString().take(8)} (rc=$statusCode)", true)
-                processNextWrite()
+            mainHandler.postDelayed(writeTimeoutWatchdog, 1500L)
+
+            val statusCode = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    gatt.writeCharacteristic(item.characteristic, item.data, item.writeType)
+                } else {
+                    item.characteristic.writeType = item.writeType
+                    @Suppress("DEPRECATION")
+                    item.characteristic.value = item.data
+                    @Suppress("DEPRECATION")
+                    if (gatt.writeCharacteristic(item.characteristic)) BluetoothGatt.GATT_SUCCESS else -1
+                }
+            } catch (_: Exception) {
+                -1
+            }
+
+            if (item.characteristic.uuid == TBT_NAV_CHAR_UUID) {
+                val op = item.data[1].toInt() and 255
+                if (lastWrittenOp != op || statusCode != BluetoothGatt.GATT_SUCCESS) {
+                    diagMsg = "GATT write op=$op status=$statusCode"
+                    lastWrittenOp = op
+                }
+            }
+            if (statusCode != BluetoothGatt.GATT_SUCCESS) {
+                isWriting = false
+                mainHandler.removeCallbacks(writeTimeoutWatchdog)
+                val maxRetries = if (statusCode == 201) 4 else 2
+                val backoffMs = if (statusCode == 201) 250L else 150L
+                if (item.attempts < maxRetries) {
+                    item.attempts++
+                    // Keep the retry visible to coalescing and disconnect cleanup.
+                    writeQueue.addFirst(item)
+                    retryPending = true
+                    mainHandler.postDelayed(resumeWrites, backoffMs)
+                } else {
+                    errorMsg = "WRITE FAILED ${item.characteristic.uuid.toString().take(8)} (rc=$statusCode)"
+                    retryNext = true
+                }
             }
         }
+        diagMsg?.let { RideDiagnostics.record(context, it) }
+        errorMsg?.let { logPacket("TX", "ERR", it, true) }
+        if (retryNext) processNextWrite()
     }
 
     private fun onLinkReady(reason: String) {
@@ -1038,7 +1103,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
                     } catch (_: SecurityException) {
                     }
                 }, 350L)
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+            } else {
                 val wasConnecting = _linkState.value == BleLinkState.CONNECTING
                 val wasConnected = isLinkReady
                 val name = _connectedDeviceName.value.ifBlank { "Bike" }
@@ -1046,7 +1111,7 @@ class MotoveynBleManager private constructor(private val context: Application) {
                 _linkState.value = BleLinkState.DISCONNECTED
                 _connectedDeviceName.value = ""
                 _connectedDeviceAddress.value = ""
-                logPacket("RX", "GATT", "DISCONNECTED (status=$status)", true)
+                logPacket("RX", "GATT", "DISCONNECTED (status=$status state=$newState)", true)
                 emitUiEvent(
                     if (wasConnecting) "Connection failed to $name (GATT $status)"
                     else "Disconnected from $name"
@@ -1136,9 +1201,11 @@ class MotoveynBleManager private constructor(private val context: Application) {
             value: ByteArray,
             status: Int
         ) {
-            if (gatt !== activeGatt) return
-            mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
-            ctlReadPending = false
+            synchronized(gattLock) {
+                if (gatt !== activeGatt) return
+                mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
+                ctlReadPending = false
+            }
             if (status == BluetoothGatt.GATT_SUCCESS && characteristic.uuid == BUTTON_CONTROL_CHAR_UUID) {
                 handleControlBytes(value)
             }
@@ -1152,12 +1219,17 @@ class MotoveynBleManager private constructor(private val context: Application) {
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || gatt !== activeGatt) return
-            mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
-            ctlReadPending = false
-            if (status == BluetoothGatt.GATT_SUCCESS && characteristic.uuid == BUTTON_CONTROL_CHAR_UUID) {
-                characteristic.value?.let { handleControlBytes(it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+            val data: ByteArray?
+            synchronized(gattLock) {
+                if (gatt !== activeGatt) return
+                mainHandler.removeCallbacks(ctlReadTimeoutWatchdog)
+                ctlReadPending = false
+                data = if (status == BluetoothGatt.GATT_SUCCESS && characteristic.uuid == BUTTON_CONTROL_CHAR_UUID) {
+                    characteristic.value?.clone()
+                } else null
             }
+            data?.let { handleControlBytes(it) }
             processNextWrite()
         }
 
@@ -1168,9 +1240,11 @@ class MotoveynBleManager private constructor(private val context: Application) {
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
-            if (gatt !== activeGatt) return
-            mainHandler.removeCallbacks(writeTimeoutWatchdog)
-            isWriting = false
+            synchronized(gattLock) {
+                if (gatt !== activeGatt) return
+                mainHandler.removeCallbacks(writeTimeoutWatchdog)
+                isWriting = false
+            }
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 logPacket("RX", "WR_ERR", "status=$status on ${characteristic.uuid.toString().take(8)}", true)
             }

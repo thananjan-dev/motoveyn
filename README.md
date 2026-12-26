@@ -34,16 +34,16 @@
 
 <br />
 
-## Install Motoveyn v1.3.0
+## Install Motoveyn v1.4.0
 
 | Phone | Signed APK |
 | --- | --- |
-| Android 9 and newer | [Download Motoveyn](https://github.com/thananjan-dev/motoveyn/releases/download/v1.3.0/motoveyn-v1.3.0.apk) |
-| Android 8.0 and 8.1 | [Download the Android 8 build](https://github.com/thananjan-dev/motoveyn/releases/download/v1.3.0/motoveyn-v1.3.0-android8.apk) |
+| Android 9 and newer | [Download Motoveyn](https://github.com/thananjan-dev/motoveyn/releases/download/v1.4.0/motoveyn-v1.4.0.apk) |
+| Android 8.0 and 8.1 | [Download the Android 8 build](https://github.com/thananjan-dev/motoveyn/releases/download/v1.4.0/motoveyn-v1.4.0-android8.apk) |
 
 **Already using Motoveyn?** Open the APK and choose **Update** to keep your ride history. If Android rejects the update, keep your installed copy and back up your data. Some early releases used different signing keys. Uninstalling removes local data.
 
-[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.3.0) · [Changelog](CHANGELOG.md)
+[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.4.0) · [Changelog](CHANGELOG.md)
 
 ### Using the new dock
 

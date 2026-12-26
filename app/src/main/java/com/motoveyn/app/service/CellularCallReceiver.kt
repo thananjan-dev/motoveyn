@@ -1,15 +1,24 @@
 package com.motoveyn.app.service
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
 import android.telephony.TelephonyManager
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
 import com.motoveyn.app.model.CallSource
 import com.motoveyn.app.protocol.CallState
+
+internal fun shouldDeferRingingBroadcast(
+    sdkInt: Int,
+    hasCallLogPermission: Boolean,
+    hasIncomingNumberExtra: Boolean
+): Boolean = sdkInt >= Build.VERSION_CODES.P && hasCallLogPermission && !hasIncomingNumberExtra
 
 /**
  * Intercepts cellular PHONE_STATE broadcasts, resolves Contact display names when permitted,
@@ -39,6 +48,13 @@ class CellularCallReceiver : BroadcastReceiver() {
 
         when (state) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
+                val hasCallLogPerm = context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) ==
+                    PackageManager.PERMISSION_GRANTED
+                @Suppress("DEPRECATION")
+                val hasIncomingExtra = intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+                if (shouldDeferRingingBroadcast(Build.VERSION.SDK_INT, hasCallLogPerm, hasIncomingExtra)) {
+                    return
+                }
                 val number = rawNumber.ifBlank { lastCallerNumber }
                 val contactName = resolveContactName(context, number)
                 val display = contactName.ifBlank { number.ifBlank { "Incoming Call" } }

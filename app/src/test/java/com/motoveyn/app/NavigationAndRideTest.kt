@@ -2,11 +2,15 @@ package com.motoveyn.app
 
 import com.motoveyn.app.model.Maneuver
 import com.motoveyn.app.model.NavigationShortcut
+import com.motoveyn.app.model.SharedDestinationParser
+import com.motoveyn.app.model.formatSosLocationMessage
 import com.motoveyn.app.protocol.AlertType
 import com.motoveyn.app.protocol.CallState
 import com.motoveyn.app.protocol.OtcPacketBuilder
+import com.motoveyn.app.service.shouldDeferRingingBroadcast
 import com.motoveyn.app.service.WhatsAppEvent
 import com.motoveyn.app.service.Direction
+import com.motoveyn.app.service.IconMask
 import com.motoveyn.app.tracking.RideProgress
 import org.junit.Assert.*
 import org.junit.Test
@@ -114,5 +118,133 @@ class NavigationAndRideTest {
         assertEquals(0.8, trip.distanceKm, 0.0001)
         assertEquals(48.0, trip.avgSpeedKmh, 0.01)
         assertEquals(54.0, trip.topSpeedKmh, 0.01)
+    }
+
+    @Test fun parsesThousandsAndDecimalDistancesAccurately() {
+        assertEquals(365, Direction.parseDistanceMeters("1,200 ft"))
+        assertEquals(1000, Direction.parseDistanceMeters("1,000 m"))
+        assertEquals(1200000, Direction.parseDistanceMeters("1,200 km"))
+        assertEquals(1200, Direction.parseDistanceMeters("1,2 km"))
+        assertEquals(1234500, Direction.parseDistanceMeters("1,234.5 km"))
+        assertEquals(1234500, Direction.parseDistanceMeters("1.234,5 km"))
+        assertEquals(80, Direction.parseDistanceMeters("80\u00A0m"))
+        assertEquals(482, Direction.parseDistanceMeters("0.3 mi"))
+        assertEquals(-1, Direction.parseDistanceMeters(""))
+        assertEquals(-1, Direction.parseDistanceMeters("Colombo Road"))
+    }
+
+    @Test fun parsesSharedGeoUrisAndMapsLinks() {
+        assertEquals("6.9271,79.8612", SharedDestinationParser.parseGeoUri("geo:6.9271,79.8612"))
+        assertEquals("6.9271,79.8612", SharedDestinationParser.parseGeoUri("geo:0,0?q=6.9271,79.8612(Colombo)"))
+        assertEquals("Colombo Fort", SharedDestinationParser.parseGeoUri("geo:0,0?q=Colombo+Fort"))
+        assertNull(SharedDestinationParser.parseGeoUri("geo:0,0"))
+        assertNull(SharedDestinationParser.parseGeoUri("https://example.com"))
+
+        assertEquals(
+            "Galle Face Green, Colombo",
+            SharedDestinationParser.parseSharedText("Galle Face Green\nColombo\nhttps://maps.app.goo.gl/abc123")
+        )
+        assertEquals(
+            "6.9271,79.8612",
+            SharedDestinationParser.parseSharedText("https://www.google.com/maps/@6.9271,79.8612,15z")
+        )
+        assertEquals(
+            "6.9271,79.8612",
+            SharedDestinationParser.parseSharedText("https://maps.google.com/?q=6.9271%2C79.8612")
+        )
+        assertEquals("Bajaj Service Center", SharedDestinationParser.parseSharedText("  Bajaj Service Center  "))
+        assertNull(SharedDestinationParser.parseSharedText("   "))
+    }
+
+    @Test fun defersInitialEmptyRingingBroadcastOnAndroid9PlusWithCallLogPermission() {
+        assertTrue(shouldDeferRingingBroadcast(28, hasCallLogPermission = true, hasIncomingNumberExtra = false))
+        assertFalse(shouldDeferRingingBroadcast(28, hasCallLogPermission = true, hasIncomingNumberExtra = true))
+        assertFalse(shouldDeferRingingBroadcast(28, hasCallLogPermission = false, hasIncomingNumberExtra = false))
+        assertFalse(shouldDeferRingingBroadcast(27, hasCallLogPermission = true, hasIncomingNumberExtra = false))
+    }
+
+    @Test fun formatsSosLocationMessageWithMapsLink() {
+        val msg = formatSosLocationMessage(6.9271234, 79.8612345)
+        assertTrue(msg.contains("https://maps.google.com/?q=6.927123,79.861235"))
+        assertTrue(msg.contains("(6.927123, 79.861235)"))
+    }
+
+    @Test fun bitPackedIconMaskMatchesReferenceIoUAndMargins() {
+        fun rectBits(size: Int, x0: Int, y0: Int, x1: Int, y1: Int) = BooleanArray(size * size) { idx ->
+            val x = idx % size
+            val y = idx / size
+            x in x0 until x1 && y in y0 until y1
+        }
+
+        // Empty mask always returns null
+        val emptyMask = IconMask.fromBooleans(BooleanArray(4096))
+        val sampleBits = BooleanArray(4096) { it < 1000 }
+        val sampleMask = IconMask.fromBooleans(sampleBits)
+        assertNull(IconMask.matchIconMask(emptyMask, listOf(Maneuver.TURN_LEFT to sampleMask)))
+
+        // Exact match returns maneuver and popcount/IoU equals reference boolean loop
+        val leftBits = BooleanArray(4096) { it in 0 until 1000 }
+        val rightBits = BooleanArray(4096) { it in 2000 until 3000 }
+        val leftMask = IconMask.fromBooleans(leftBits)
+        val rightMask = IconMask.fromBooleans(rightBits)
+        assertEquals(1000, leftMask.popcount)
+        assertEquals(
+            Maneuver.TURN_LEFT,
+            IconMask.matchIconMask(leftMask, listOf(Maneuver.TURN_LEFT to leftMask, Maneuver.TURN_RIGHT to rightMask))
+        )
+
+        // Low IoU (< 0.72) returns null: 700 / 1000 = 0.70
+        val lowBits = BooleanArray(4096) { it in 0 until 700 }
+        assertNull(IconMask.matchIconMask(IconMask.fromBooleans(lowBits), listOf(Maneuver.TURN_LEFT to leftMask)))
+
+        // Ambiguous close scores within 0.045 margin (< 0.93) return null: 820 vs 800 on 1000-bit shape
+        val tA = BooleanArray(4096) { it in 0 until 820 }
+        val tB = BooleanArray(4096) { it in 0 until 800 }
+        assertNull(
+            IconMask.matchIconMask(
+                leftMask,
+                listOf(Maneuver.TURN_LEFT to IconMask.fromBooleans(tA), Maneuver.TURN_RIGHT to IconMask.fromBooleans(tB))
+            )
+        )
+
+        // High-confidence (>= 0.93) uses tighter 0.035 margin: 980 vs 940 passes (diff 0.04 > 0.035)
+        val highA = BooleanArray(4096) { it in 0 until 980 }
+        val highB = BooleanArray(4096) { it in 0 until 940 }
+        assertEquals(
+            Maneuver.TURN_LEFT,
+            IconMask.matchIconMask(
+                leftMask,
+                listOf(Maneuver.TURN_LEFT to IconMask.fromBooleans(highA), Maneuver.TURN_RIGHT to IconMask.fromBooleans(highB))
+            )
+        )
+
+        // High-confidence within 0.035 margin fails: 980 vs 950 (diff 0.03 < 0.035)
+        val highCloseB = BooleanArray(4096) { it in 0 until 950 }
+        assertNull(
+            IconMask.matchIconMask(
+                leftMask,
+                listOf(Maneuver.TURN_LEFT to IconMask.fromBooleans(highA), Maneuver.TURN_RIGHT to IconMask.fromBooleans(highCloseB))
+            )
+        )
+
+        // Multiple templates for the SAME maneuver do not reject each other as ambiguous
+        val dupLeft1 = IconMask.fromBooleans(rectBits(64, 0, 0, 32, 30)) // 960
+        val dupLeft2 = IconMask.fromBooleans(rectBits(64, 0, 0, 32, 31)) // 992
+        val targetLeft = IconMask.fromBooleans(rectBits(64, 0, 0, 32, 32)) // 1024
+        assertEquals(
+            Maneuver.TURN_LEFT,
+            IconMask.matchIconMask(
+                targetLeft,
+                listOf(Maneuver.TURN_LEFT to dupLeft1, Maneuver.TURN_LEFT to dupLeft2, Maneuver.TURN_RIGHT to rightMask)
+            )
+        )
+
+        // Higher score from a different maneuver arriving later still checks previous best
+        assertNull(
+            IconMask.matchIconMask(
+                leftMask,
+                listOf(Maneuver.TURN_LEFT to IconMask.fromBooleans(tB), Maneuver.TURN_RIGHT to IconMask.fromBooleans(tA))
+            )
+        )
     }
 }
