@@ -11,7 +11,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +57,7 @@ import java.util.Date
 import java.util.Locale
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.model.NavigationShortcut
+import com.motoveyn.app.model.estimateFuelGauge
 import com.motoveyn.app.ui.components.AccentPill
 import com.motoveyn.app.ui.components.Metric
 import com.motoveyn.app.model.Maneuver
@@ -140,9 +143,14 @@ fun HomeScreen(
     val parkingPin by vm.parkingPin.collectAsState()
     val liveRide by vm.liveRide.collectAsState()
 
-    val validMpgs = fuelEntries.filter { it.mileageKmPerL > 0 }
-    val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
-    val estRangeKm = if (avgMpg > 0) (avgMpg * settings.tankLiters).toInt() else 0
+    val validMpgs = remember(fuelEntries) { fuelEntries.filter { it.mileageKmPerL > 0 } }
+    val avgMpg = remember(validMpgs) { if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0 }
+    val fuelEstimate = remember(settings, fuelEntries) { estimateFuelGauge(settings, fuelEntries) }
+    val estRangeKm = when {
+        fuelEstimate.hasBaseline -> fuelEstimate.dteKm
+        avgMpg > 0 -> (avgMpg * settings.tankLiters).toInt()
+        else -> 0
+    }
 
     var pendingPinAfterGrant by remember { mutableStateOf(false) }
     val locationPermLauncher = rememberLauncherForActivityResult(
@@ -199,18 +207,18 @@ fun HomeScreen(
         }
         NavigationSummary(nav, settings.navProvider.label) { onNavigate("navhub") }
         if (!hw.bluetoothOn || !hw.locationOn || !hw.notificationAccessGranted || needsLocationPerm) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!hw.bluetoothOn) SetupAction("Turn on Bluetooth", Modifier.weight(1f)) { vm.openBluetoothSettings() }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!hw.bluetoothOn) SetupAction("Turn on Bluetooth", Modifier.weight(1f).fillMaxHeight()) { vm.openBluetoothSettings() }
                 if (!hw.locationPermissionGranted) {
-                    SetupAction("Allow location", Modifier.weight(1f)) {
+                    SetupAction("Allow location", Modifier.weight(1f).fillMaxHeight()) {
                         locationPermLauncher.launch(
                             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
                         )
                     }
                 } else if (!hw.locationOn) {
-                    SetupAction("Turn on location", Modifier.weight(1f)) { vm.openLocationSettings() }
+                    SetupAction("Turn on location", Modifier.weight(1f).fillMaxHeight()) { vm.openLocationSettings() }
                 }
-                if (!hw.notificationAccessGranted) SetupAction("Allow notifications", Modifier.weight(1f)) { vm.openNotificationListenerSettings() }
+                if (!hw.notificationAccessGranted) SetupAction("Allow notifications", Modifier.weight(1f).fillMaxHeight()) { vm.openNotificationListenerSettings() }
             }
         }
         MinimalListCard(

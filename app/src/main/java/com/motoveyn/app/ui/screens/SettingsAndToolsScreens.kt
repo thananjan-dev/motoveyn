@@ -95,7 +95,7 @@ fun SettingsScreen(
     ) {
         SectionTitle("Bike & riding")
         MinimalListCard(RideIcons.Garage, title = "Bike details",
-            subtitle = "${settings.bikeModel} · ${settings.odometerKm} km", onClick = { onNavigate("bike_setup") })
+            subtitle = "${settings.bikeModel} · ${"%,d".format(settings.odometerKm)} km", onClick = { onNavigate("bike_setup") })
         MinimalListCard(RideIcons.Navigation, title = "Cluster & navigation",
             subtitle = "${settings.clusterMode.label} · ${settings.navProvider.label}", onClick = { onNavigate("onboarding") })
         MinimalListCard(RideIcons.Notifications, title = "Calls & messages",
@@ -182,7 +182,7 @@ fun SettingsScreen(
                                 .selectable(selected, role = Role.RadioButton) { vm.setCurrency(opt) },
                             shape = RoundedCornerShape(16.dp),
                             color = if (selected) colors.accent else colors.card,
-                            border = BorderStroke(1.dp, if (selected) colors.accent else colors.strokeSubtle)
+                            border = BorderStroke(1.dp, if (selected) colors.accent else colors.controlStroke)
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),

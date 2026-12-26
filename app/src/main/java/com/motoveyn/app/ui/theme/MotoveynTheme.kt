@@ -37,7 +37,22 @@ data class MotoveynColors(
     val onAction: Color = Color(0xFF241508),
     val dock: Color = if (isDark) Color(0xFF282A2E) else Color(0xFFF4F3F0),
     val errorContainer: Color = Color(0xFFFCE8E6),
-    val onErrorContainer: Color = Color(0xFF7A1C16)
+    val onErrorContainer: Color = Color(0xFF7A1C16),
+    val controlStroke: Color = if (isDark) Color(0xFF767E8A) else Color(0xFF687382),
+    val lcdGlass: Color = if (isDark) Color(0xFF080B10) else Color(0xFFDDE7F3),
+    val lcdLit: Color = if (isDark) Color(0xFFCFE6FF) else Color(0xFF0F2D4A),
+    val lcdGhost: Color = if (isDark) Color(0xFF1A2431) else Color(0xFFC5D4E6),
+    val lcdRail: Color = if (isDark) Color(0xFF6E95BF) else Color(0xFF3D638A),
+    val lcdAlert: Color = if (isDark) Color(0xFFFF8A80) else Color(0xFFB3261E),
+    val lcdMuted: Color = if (isDark) Color(0xFF8FB2D9) else Color(0xFF2B4B6B),
+    val lcdDivider: Color = if (isDark) Color(0xFF243242) else Color(0xFFB6C7DC),
+    val lcdAlertDivider: Color = if (isDark) Color(0xFF522424) else Color(0xFFD4A29F),
+    val okContainer: Color = if (isDark) Color(0xFF183629) else Color(0xFFD7F2E3),
+    val onOkContainer: Color = if (isDark) Color(0xFF7EE0AD) else Color(0xFF0D5232),
+    val infoContainer: Color = if (isDark) Color(0xFF164974) else Color(0xFFD6E9FF),
+    val onInfoContainer: Color = if (isDark) Color(0xFFD0E4FF) else Color(0xFF003256),
+    val neutralContainer: Color = if (isDark) Color(0xFF232830) else Color(0xFFE4EAF1),
+    val onNeutralContainer: Color = if (isDark) Color(0xFFC2CBD6) else Color(0xFF3D4754)
 )
 
 val LocalMotoveynColors = staticCompositionLocalOf {
@@ -110,7 +125,9 @@ fun MotoveynTheme(
                 lcdBg = if (darkTheme) Color(0xFF0B0C0D) else Color(0xFF242625),
                 isDark = darkTheme,
                 errorContainer = errorContainer,
-                onErrorContainer = onErrorContainer
+                onErrorContainer = onErrorContainer,
+                infoContainer = primaryContainer,
+                onInfoContainer = onPrimaryContainer
             )
         }
     } else if (darkTheme) {
@@ -128,6 +145,8 @@ fun MotoveynTheme(
             onAccent = m3Scheme.onPrimary,
             accentContainer = Color(0xFF58311F),
             onAccentContainer = Color(0xFFFFBC94),
+            action = m3Scheme.primary,
+            onAction = m3Scheme.onPrimary,
             ringTrack = Color(0xFF2E2E34),
             lcdBg = Color(0xFF0B0C0D),
             isDark = true,
@@ -149,6 +168,8 @@ fun MotoveynTheme(
             onAccent = m3Scheme.onPrimary,
             accentContainer = Color(0xFFFFDFCA),
             onAccentContainer = Color(0xFF833108),
+            action = m3Scheme.primary,
+            onAction = m3Scheme.onPrimary,
             ringTrack = Color(0xFFFFFFFF),
             lcdBg = Color(0xFF242625),
             isDark = false,

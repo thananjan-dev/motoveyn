@@ -34,6 +34,7 @@ internal object RideIcons {
     val ArrowBack = outline("ArrowBack", "M20 12H4m7-7-7 7 7 7", mirror = true)
     val ChevronRight = outline("ChevronRight", "m9 5 7 7-7 7", mirror = true)
     val Add = outline("Add", "M12 4v16M4 12h16")
+    val Remove = outline("Remove", "M5 12h14")
     val Bluetooth = outline("Bluetooth", "M5 6l13 12-6 4V2l6 4L5 18")
     val Build = outline("Build", "M21 6a6 6 0 0 1-7 8L6 22l-4-4 8-8a6 6 0 0 1 8-7l-4 4 3 3Z")
     val Lock = outline("Lock", "M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3m-4 5v2")

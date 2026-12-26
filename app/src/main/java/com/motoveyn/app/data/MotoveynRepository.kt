@@ -80,7 +80,11 @@ class MotoveynRepository(context: Context) {
             baselineWasFull = prefs.getBoolean("baselineWasFull", true),
             lastChainLubeOdoKm = prefs.getInt("lastChainLubeOdoKm", -1),
             lastEngineOilOdoKm = prefs.getInt("lastEngineOilOdoKm", -1),
-            lastAirFilterOdoKm = prefs.getInt("lastAirFilterOdoKm", -1)
+            lastAirFilterOdoKm = prefs.getInt("lastAirFilterOdoKm", -1),
+            fuelBaselineBars = prefs.getInt("fuelBaselineBars", -1),
+            fuelBaselineLiters = prefs.getFloat("fuelBaselineLiters", -1.0f).toDouble(),
+            fuelBaselineOdoKm = prefs.getInt("fuelBaselineOdoKm", -1),
+            fuelBaselineSyncedByRefuel = prefs.getBoolean("fuelBaselineSyncedByRefuel", false)
         )
     }
 
@@ -119,6 +123,10 @@ class MotoveynRepository(context: Context) {
         putInt("lastChainLubeOdoKm", s.lastChainLubeOdoKm)
         putInt("lastEngineOilOdoKm", s.lastEngineOilOdoKm)
         putInt("lastAirFilterOdoKm", s.lastAirFilterOdoKm)
+        putInt("fuelBaselineBars", s.fuelBaselineBars)
+        putFloat("fuelBaselineLiters", s.fuelBaselineLiters.toFloat())
+        putInt("fuelBaselineOdoKm", s.fuelBaselineOdoKm)
+        putBoolean("fuelBaselineSyncedByRefuel", s.fuelBaselineSyncedByRefuel)
     }
 
     fun loadFuelEntries(): List<FuelEntry> {
@@ -420,7 +428,11 @@ class MotoveynRepository(context: Context) {
                 baselineWasFull = o.optBoolean("baselineWasFull", true),
                 lastChainLubeOdoKm = -1,
                 lastEngineOilOdoKm = -1,
-                lastAirFilterOdoKm = -1
+                lastAirFilterOdoKm = -1,
+                fuelBaselineBars = o.optInt("fuelBaselineBars", -1),
+                fuelBaselineLiters = o.optDouble("fuelBaselineLiters", -1.0).takeIf { it.isFinite() } ?: -1.0,
+                fuelBaselineOdoKm = o.optInt("fuelBaselineOdoKm", -1),
+                fuelBaselineSyncedByRefuel = o.optBoolean("fuelBaselineSyncedByRefuel", false)
             )
             val recalculated = recalculateMaintenance(baseSettings, serviceRecords)
             prefs.edit(commit = true) {

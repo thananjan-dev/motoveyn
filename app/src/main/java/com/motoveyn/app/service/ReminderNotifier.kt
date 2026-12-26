@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.motoveyn.app.data.MotoveynRepository
 import com.motoveyn.app.model.AppSettingsState
+import com.motoveyn.app.model.ServiceType
 import com.motoveyn.app.model.TyrePressureState
 import com.motoveyn.app.model.VaultDocument
 import com.motoveyn.app.model.nextService
@@ -51,13 +52,13 @@ object ReminderNotifier {
                 body = "${settings.chainLubeKmSince} km since last lube (500 km interval)."
             )
         }
-        if (settings.lastEngineOilOdoKm >= 0 && settings.engineOilKmSince >= 5000) {
+        if (settings.lastEngineOilOdoKm >= 0 && settings.engineOilKmSince >= ServiceType.ENGINE_OIL.defaultIntervalKm) {
             postOnce(
                 context,
                 key = "engine_oil",
                 notifId = 3102,
                 title = "NS200 Engine Oil Change Due",
-                body = "${settings.engineOilKmSince} km since last 20W-50 oil change (5,000 km interval)."
+                body = "${settings.engineOilKmSince} km since last 20W-50 oil change (${"%,d".format(ServiceType.ENGINE_OIL.defaultIntervalKm)} km interval)."
             )
         }
         if (settings.lastAirFilterOdoKm >= 0 && settings.airFilterKmSince >= 10000) {

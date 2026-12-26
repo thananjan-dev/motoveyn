@@ -1,8 +1,10 @@
 package com.motoveyn.app.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -29,8 +31,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.displayCutoutPadding
 import com.motoveyn.app.ui.theme.LocalMotoveynColors
 import com.motoveyn.app.viewmodel.MotoveynViewModel
 
@@ -73,8 +77,12 @@ fun MotoveynBottomBar(
                 }) { change, delta -> change.consume(); dx += delta }
             }.padding(horizontal = 7.dp, vertical = 7.dp)) {
             val slot = maxWidth / 5
-            val x by animateDpAsState(slot * (if (index < 2) index else index + 1),
-                tween(210, easing = EaseOutSnappy), label = "Selected destination")
+            val reducedMotion = rememberReducedMotion()
+            val x by animateDpAsState(
+                slot * (if (index < 2) index else index + 1),
+                if (reducedMotion) snap() else tween(210, easing = EaseOutSnappy),
+                label = "Selected destination"
+            )
             Box(Modifier.matchParentSize().offset(x = x)) {
                 Box(Modifier.width(slot).fillMaxHeight().background(
                     colors.accentContainer, RoundedCornerShape(30.dp)))
@@ -111,11 +119,98 @@ fun MotoveynBottomBar(
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(tab.icon, null, tint = tint, modifier = Modifier.size(23.dp))
                         Text(tab.title, color = tint, fontSize = 12.sp, lineHeight = 15.sp,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
         }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun MotoveynNavigationRail(
+    currentRoute: String,
+    onNavigate: () -> Unit,
+    onShortcut: (String) -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val colors = LocalMotoveynColors.current
+    val haptics = LocalHapticFeedback.current
+    val index = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val select by rememberUpdatedState<(Int) -> Unit> { i ->
+        if (i in tabs.indices) {
+            if (i != index) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSelect(tabs[i].route)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .background(colors.dock)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .displayCutoutPadding()
+            .width(88.dp)
+            .padding(horizontal = 8.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        IconButton(
+            onClick = onNavigate,
+            modifier = Modifier
+                .size(52.dp)
+                .background(colors.action, CircleShape)
+        ) {
+            Icon(RideIcons.Navigation, "Navigate", tint = colors.onAction, modifier = Modifier.size(25.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        Column(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tabs.forEachIndexed { i, tab ->
+                val selected = index == i
+                val shortcut = when (tab.route) {
+                    "fuel" -> "Log refuel" to "logrefuel"
+                    "garage" -> "Log service" to "service_new/default"
+                    else -> null
+                }
+                val tint = if (selected) colors.onAccentContainer else colors.inkSecondary
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) colors.accentContainer else androidx.compose.ui.graphics.Color.Transparent)
+                        .semantics { this.selected = selected }
+                        .combinedClickable(
+                            role = Role.Tab,
+                            onClick = { select(i) },
+                            onLongClickLabel = shortcut?.first,
+                            onLongClick = shortcut?.let { action -> { onShortcut(action.second) } }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(tab.icon, null, tint = tint, modifier = Modifier.size(22.dp))
+                    Text(
+                        tab.title,
+                        color = tint,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
     }
 }
 
@@ -145,7 +240,10 @@ fun RoutePicker(vm: MotoveynViewModel, dismiss: () -> Unit, openHub: () -> Unit)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Navigate", modifier = Modifier.weight(1f), fontSize = 24.sp,
                     fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-                IconButton(onClick = dismiss) { Icon(RideIcons.Close, "Close") }
+                IconButton(
+                    onClick = dismiss,
+                    modifier = Modifier.size(48.dp).border(1.dp, colors.controlStroke, CircleShape)
+                ) { Icon(RideIcons.Close, "Close", tint = colors.inkPrimary) }
             }
             Surface(onClick = openHub, color = colors.bento, shape = RoundedCornerShape(16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

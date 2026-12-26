@@ -177,7 +177,7 @@ data class FuelEntry(
 
 enum class ServiceType(val label: String, val shortCode: String, val defaultIntervalKm: Int) {
     CHAIN_LUBE("Chain Lube", "CL", 500),
-    ENGINE_OIL("Engine Oil", "EO", 5000),
+    ENGINE_OIL("Engine Oil", "EO", 2500),
     AIR_FILTER("Air Filter", "AF", 10000),
     NORMAL_SERVICE("Normal Service", "NS", 2500),
     FULL_SERVICE("Full Service", "FS", 5000),
@@ -317,5 +317,9 @@ data class AppSettingsState(
     val manualBaseline: Boolean = false,
     val lastChainLubeOdoKm: Int = -1,
     val lastEngineOilOdoKm: Int = -1,
-    val lastAirFilterOdoKm: Int = -1
+    val lastAirFilterOdoKm: Int = -1,
+    val fuelBaselineBars: Int = -1,
+    val fuelBaselineLiters: Double = -1.0,
+    val fuelBaselineOdoKm: Int = -1,
+    val fuelBaselineSyncedByRefuel: Boolean = false
 )

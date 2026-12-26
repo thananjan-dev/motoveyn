@@ -12,6 +12,8 @@ import com.motoveyn.app.R
 import com.motoveyn.app.ble.BleLinkState
 import com.motoveyn.app.ble.MotoveynBleManager
 import com.motoveyn.app.data.MotoveynRepository
+import com.motoveyn.app.model.ServiceType
+import com.motoveyn.app.model.estimateFuelGauge
 import com.motoveyn.app.model.nextService
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -37,7 +39,12 @@ class MotoveynWidgetProvider : AppWidgetProvider() {
 
             val validMpgs = fuel.filter { it.mileageKmPerL > 0 }
             val avgMpg = if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0
-            val estRangeKm = if (avgMpg > 0) (avgMpg * settings.tankLiters).toInt() else 0
+            val fuelEst = estimateFuelGauge(settings, fuel)
+            val estRangeKm = when {
+                fuelEst.hasBaseline -> fuelEst.dteKm
+                avgMpg > 0 -> (avgMpg * settings.tankLiters).toInt()
+                else -> 0
+            }
 
             val next = settings.nextService(repo.loadServiceRecords())
             val serviceText = when {
@@ -47,7 +54,7 @@ class MotoveynWidgetProvider : AppWidgetProvider() {
                 }
                 settings.lastChainLubeOdoKm < 0 -> "No service yet"
                 settings.chainLubeKmSince >= 500 -> "Chain DUE"
-                settings.lastEngineOilOdoKm >= 0 && settings.engineOilKmSince >= 5000 -> "Oil DUE"
+                settings.lastEngineOilOdoKm >= 0 && settings.engineOilKmSince >= ServiceType.ENGINE_OIL.defaultIntervalKm -> "Oil DUE"
                 else -> "Chain ${(500 - settings.chainLubeKmSince).coerceAtLeast(0)}km"
             }
 

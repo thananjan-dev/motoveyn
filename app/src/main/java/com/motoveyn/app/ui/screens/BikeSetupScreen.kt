@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,7 +99,21 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
             }
             GarageDateField("Service date", serviced) { serviced = it }
             KmField("Odometer at service (km)", previous) { previous = it }
-            if (error != null) Text(error, color = colors.inkPrimary, fontSize = 13.sp)
+            if (error != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        error,
+                        color = colors.onErrorContainer,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
             Surface(
                 onClick = ::save, enabled = error == null, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp), color = if (error == null) colors.action else colors.bento
@@ -117,10 +132,22 @@ fun BikeSetupScreen(vm: MotoveynViewModel, firstRun: Boolean, onClose: () -> Uni
 
 @Composable
 private fun KmField(label: String, value: String, onChange: (String) -> Unit) {
+    val colors = LocalMotoveynColors.current
     OutlinedTextField(
         value = value, onValueChange = { onChange(it.filter(Char::isDigit)) },
         label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        shape = RoundedCornerShape(14.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.bento,
+            unfocusedContainerColor = colors.bento,
+            focusedBorderColor = colors.accent,
+            unfocusedBorderColor = colors.controlStroke,
+            focusedTextColor = colors.inkPrimary,
+            unfocusedTextColor = colors.inkPrimary,
+            focusedLabelColor = colors.accent,
+            unfocusedLabelColor = colors.inkSecondary
+        )
     )
 }
 

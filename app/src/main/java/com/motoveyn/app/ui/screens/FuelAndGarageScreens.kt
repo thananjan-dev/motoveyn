@@ -6,9 +6,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motoveyn.app.model.FuelSortMode
+import com.motoveyn.app.model.NS200_FUEL_BAR_COUNT
+import com.motoveyn.app.model.applyRefuelToSettings
+import com.motoveyn.app.model.estimateFuelGauge
 import com.motoveyn.app.model.CurrencyOption
 import com.motoveyn.app.model.AppSettingsState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,8 +68,14 @@ import com.motoveyn.app.model.ServiceRecord
 import com.motoveyn.app.model.afterServiceChange
 import com.motoveyn.app.ui.components.AccentPill
 import com.motoveyn.app.ui.components.EaseOutSnappy
+import com.motoveyn.app.ui.components.MatchFuelBarsSheet
 import com.motoveyn.app.ui.components.MinimalListCard
+import com.motoveyn.app.ui.components.MotoveynToggleRow
+import com.motoveyn.app.ui.components.Ns200FuelClusterCard
 import com.motoveyn.app.ui.components.WarmScreenShell
+import com.motoveyn.app.ui.components.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.semantics.Role
 import com.motoveyn.app.ui.theme.LocalMotoveynColors
 import com.motoveyn.app.viewmodel.MotoveynViewModel
 import android.net.Uri
@@ -140,16 +152,38 @@ fun FuelScreen(
     val validMpgs = remember(entries) { entries.filter { it.mileageKmPerL > 0 } }
     val avgMpg = remember(validMpgs) { if (validMpgs.isNotEmpty()) validMpgs.map { it.mileageKmPerL }.average() else 0.0 }
     val costPerKm = if (avgMpg > 0) settings.litrePrice / avgMpg else 0.0
+    val fuelEstimate = remember(settings, entries) { estimateFuelGauge(settings, entries) }
 
+    var showMatchSheet by rememberSaveable { mutableStateOf(false) }
+    var showSortChips by rememberSaveable { mutableStateOf(false) }
     var animateBars by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { animateBars = true }
 
+    if (showMatchSheet) {
+        MatchFuelBarsSheet(
+            initialBars = if (fuelEstimate.hasBaseline) fuelEstimate.bars else 4,
+            tankLiters = settings.tankLiters,
+            effectiveMileageKmPerL = fuelEstimate.effectiveMileageKmPerL,
+            onSaveBars = vm::setFuelBarBaseline,
+            onSaveLiters = vm::setFuelLitersBaseline,
+            onDismiss = { showMatchSheet = false }
+        )
+    }
+
     WarmScreenShell(
-        title = "Fuel", root = true,
-        topIcon2 = RideIcons.Add,
-        topIcon2Desc = "Log Refuel",
-        onTopIcon2 = { onNavigate("logrefuel") }
+        title = "Fuel",
+        root = true
     ) {
+        Ns200FuelClusterCard(
+            estimate = fuelEstimate,
+            tankLiters = settings.tankLiters,
+            odometerKm = settings.odometerKm,
+            onStepBars = vm::stepFuelBars,
+            onOpenMatchSheet = { showMatchSheet = true },
+            onMarkFull = vm::markFullTankNow,
+            onLogRefuel = { onNavigate("logrefuel") }
+        )
+
         // Animated 6-Refuel Bar Chart Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -157,7 +191,7 @@ fun FuelScreen(
             color = colors.bento
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Metric("Average mileage", if (avgMpg > 0) "%.1f km/L".format(avgMpg) else "—")
+                Metric("Average mileage", if (avgMpg > 0) "%.1f km/L".format(avgMpg) else "--")
                 val chartEntries = validMpgs.sortedByDescending { it.timestampMs }.take(6).reversed()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Last 6 Refuels (km/L)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
@@ -172,7 +206,7 @@ fun FuelScreen(
                 if (chartEntries.isEmpty()) {
                     Text(
                         "Log at least 2 refuels to see your real NS200 mileage trend.",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = colors.inkSecondary,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
@@ -201,7 +235,7 @@ fun FuelScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text("%.1f".format(item.mileageKmPerL), fontSize = 11.sp, color = colors.inkPrimary)
+                                Text("%.1f".format(item.mileageKmPerL), fontSize = 12.sp, color = colors.inkPrimary)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(0.75f)
@@ -211,7 +245,7 @@ fun FuelScreen(
                                 )
                                 Text(
                                     text = item.dateLabel.split(" ").take(2).joinToString(" "),
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = colors.inkSecondary
                                 )
                             }
@@ -219,7 +253,7 @@ fun FuelScreen(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Metric("Cost per km", if (costPerKm > 0) settings.currency.formatPerKm(costPerKm) else "—", Modifier.weight(1f))
+                    Metric("Cost per km", if (costPerKm > 0) settings.currency.formatPerKm(costPerKm) else "--", Modifier.weight(1f))
                     if (settings.currency == CurrencyOption.LKR) PetrolPrice(settings, vm::setPetrolPrice)
                     else AccentPill(text = "${settings.currency.code} · ${settings.currency.formatAmount(settings.litrePrice)} / L",
                         onClick = { onNavigate("settings") })
@@ -233,13 +267,66 @@ fun FuelScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Recent refuels (${sortMode.label})", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
-            Text(
-                "Sort / Add",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.accent,
-                modifier = Modifier.clickable { onNavigate("logrefuel") }
-            )
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { showSortChips = !showSortChips }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (showSortChips) "Done" else "Sort",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent
+                )
+            }
+        }
+
+        if (showSortChips) {
+            val row1 = listOf(FuelSortMode.NEWEST, FuelSortMode.OLDEST, FuelSortMode.ODOMETER)
+            val row2 = listOf(FuelSortMode.EXPENSE, FuelSortMode.EFFICIENCY)
+            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row1.forEach { m ->
+                        val sel = sortMode == m
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .selectable(selected = sel, role = Role.RadioButton) { vm.setFuelSortMode(m) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) colors.accent else Color.Transparent,
+                            border = if (sel) null else BorderStroke(1.dp, colors.controlStroke)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                Text(m.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
+                            }
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row2.forEach { m ->
+                        val sel = sortMode == m
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .selectable(selected = sel, role = Role.RadioButton) { vm.setFuelSortMode(m) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) colors.accent else Color.Transparent,
+                            border = if (sel) null else BorderStroke(1.dp, colors.controlStroke)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                Text(m.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (sorted.isEmpty()) {
@@ -248,7 +335,12 @@ fun FuelScreen(
                 shape = RoundedCornerShape(18.dp),
                 color = colors.bento
             ) {
-                Text("No refuels logged yet. Tap + to record your first NS200 refill.", fontSize = 12.sp, color = colors.inkSecondary, modifier = Modifier.padding(16.dp))
+                Text(
+                    "No refuels logged yet. Tap Log refuel to record your first fill.",
+                    fontSize = 13.sp,
+                    color = colors.inkSecondary,
+                    modifier = Modifier.padding(16.dp)
+                )
             }
         } else {
             sorted.forEach { item ->
@@ -273,14 +365,27 @@ fun LogRefuelScreen(
 ) {
     val colors = LocalMotoveynColors.current
     val settings by vm.settings.collectAsState()
-    val sortMode by vm.fuelSortMode.collectAsState()
+    val entries by vm.fuelEntries.collectAsState()
 
     var refuelDate by rememberSaveable { mutableStateOf(LocalDate.now()) }
     var litersText by rememberSaveable { mutableStateOf("10.0") }
     var manualExpense by rememberSaveable { mutableStateOf<String?>(null) }
     val expenseText = manualExpense ?: litersText.toDoubleOrNull()?.let { it * settings.litrePrice }
         ?.takeIf { it.isFinite() }?.priceText().orEmpty()
-    var odoText by rememberSaveable { mutableStateOf("${settings.odometerKm + 380}") }
+    var odoText by rememberSaveable { mutableStateOf("${settings.odometerKm}") }
+    var isFullTank by rememberSaveable { mutableStateOf(true) }
+
+    val parsedLitres = litersText.toDoubleOrNull()
+    val parsedOdo = odoText.toIntOrNull()
+    val currentEstimate = remember(settings, entries) { estimateFuelGauge(settings, entries) }
+    val previewAfterSave = remember(settings, entries, parsedLitres, parsedOdo, isFullTank) {
+        if (parsedLitres != null && parsedLitres > 0.0 && parsedOdo != null && parsedOdo > 0) {
+            val nextSettings = applyRefuelToSettings(settings, entries, parsedLitres, parsedOdo, isFullTank)
+            estimateFuelGauge(nextSettings, entries)
+        } else {
+            null
+        }
+    }
 
     fun saveRefuel() {
         val litres = litersText.toDoubleOrNull()
@@ -298,7 +403,8 @@ fun LogRefuelScreen(
                 refuelDate = refuelDate,
                 liters = litres,
                 expense = expense,
-                odometerKm = odo
+                odometerKm = odo,
+                isFullTank = isFullTank
             )
         ) {
             onBack()
@@ -318,7 +424,8 @@ fun LogRefuelScreen(
             focusedContainerColor = colors.bento,
             unfocusedContainerColor = colors.bento,
             focusedBorderColor = colors.accent,
-            unfocusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = colors.controlStroke,
+            errorBorderColor = colors.onErrorContainer,
             focusedTextColor = colors.inkPrimary,
             unfocusedTextColor = colors.inkPrimary,
             focusedLabelColor = colors.accent,
@@ -355,6 +462,15 @@ fun LogRefuelScreen(
             value = odoText,
             onValueChange = { odoText = it.filter(Char::isDigit) },
             label = { Text("Odometer Reading (km)") },
+            supportingText = {
+                Text(
+                    text = if (parsedOdo != null && parsedOdo > 0 && parsedOdo < settings.odometerKm) {
+                        "Earlier than current odometer (${"%,d".format(settings.odometerKm)} km). Saved as past refuel."
+                    } else {
+                        "Must be at or above ${"%,d".format(settings.odometerKm)} km to sync today's gauge."
+                    }
+                )
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             isError = odoText.isNotEmpty() && (odoText.toIntOrNull()?.let { it <= 0 } ?: true),
             singleLine = true,
@@ -363,50 +479,67 @@ fun LogRefuelScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Text("Sort Fuel History By", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+        // Auto-sync fuel gauge card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.bento
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MotoveynToggleRow(
+                    title = "Full tank (set to 8/8 bars)",
+                    subtitle = if (isFullTank) {
+                        "Resets your fuel gauge to full on save"
+                    } else {
+                        "Partial fill adds litres onto your current estimate"
+                    },
+                    checked = isFullTank,
+                    onCheckedChange = { isFullTank = it }
+                )
 
-        val row1 = listOf(FuelSortMode.NEWEST, FuelSortMode.OLDEST, FuelSortMode.ODOMETER)
-        val row2 = listOf(FuelSortMode.EXPENSE, FuelSortMode.EFFICIENCY)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row1.forEach { m ->
-                val sel = sortMode == m
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { vm.setFuelSortMode(m) },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (sel) colors.accent else colors.bento
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
+                val isPastRefuel = parsedOdo != null && parsedOdo > 0 && parsedOdo < settings.odometerKm
+                val previewText = when {
+                    isPastRefuel -> "Past refuel · History updated without changing today's gauge"
+                    previewAfterSave != null -> {
+                        val beforeLabel = if (currentEstimate.hasBaseline) "${currentEstimate.bars}/$NS200_FUEL_BAR_COUNT" else "unset"
+                        "Sync preview · $beforeLabel \u2192 ${previewAfterSave.bars}/$NS200_FUEL_BAR_COUNT bars · " +
+                            "${"%.1f".format(previewAfterSave.remainingLiters)} L · ${previewAfterSave.dteKm} km"
                     }
+                    else -> "Enter litres and odometer to preview gauge sync"
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isPastRefuel) colors.neutralContainer else colors.okContainer
+                ) {
+                    Text(
+                        text = previewText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isPastRefuel) colors.onNeutralContainer else colors.onOkContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row2.forEach { m ->
-                val sel = sortMode == m
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { vm.setFuelSortMode(m) },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (sel) colors.accent else colors.bento
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(m.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (sel) colors.onAccent else colors.inkPrimary)
-                    }
-                }
-            }
-        }
 
+        val saveInt = remember { MutableInteractionSource() }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .pressScale(true, saveInt)
                 .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = ::saveRefuel),
+                .clickable(
+                    interactionSource = saveInt,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = ::saveRefuel
+                ),
             shape = RoundedCornerShape(16.dp),
             color = colors.action
         ) {
@@ -440,12 +573,13 @@ fun GarageScreen(
     val oilSet = settings.lastEngineOilOdoKm >= 0
     val airSet = settings.lastAirFilterOdoKm >= 0
 
+    val oilInterval = ServiceType.ENGINE_OIL.defaultIntervalKm
     val chainPct = if (chainSet) (settings.chainLubeKmSince / 500f).coerceIn(0f, 1f) else 0f
-    val oilPct = if (oilSet) (settings.engineOilKmSince / 5000f).coerceIn(0f, 1f) else 0f
+    val oilPct = if (oilSet) (settings.engineOilKmSince / oilInterval.toFloat()).coerceIn(0f, 1f) else 0f
     val airPct = if (airSet) (settings.airFilterKmSince / 10000f).coerceIn(0f, 1f) else 0f
 
     val chainRem = (500 - settings.chainLubeKmSince).coerceAtLeast(0)
-    val oilRem = (5000 - settings.engineOilKmSince).coerceAtLeast(0)
+    val oilRem = (oilInterval - settings.engineOilKmSince).coerceAtLeast(0)
     val airRem = (10000 - settings.airFilterKmSince).coerceAtLeast(0)
 
     WarmScreenShell(
@@ -466,7 +600,7 @@ fun GarageScreen(
                 Text("${"%,d".format(settings.odometerKm)} km", color = colors.inkPrimary, fontWeight = FontWeight.SemiBold)
             }
             MaintenanceProgress("Chain lubrication", chainSet, chainRem, chainPct) { onNavigate("service_new/CHAIN_LUBE") }
-            MaintenanceProgress("Engine oil · 20W-50", oilSet, oilRem, oilPct) { onNavigate("service_new/ENGINE_OIL") }
+            MaintenanceProgress("Engine oil · 20W-50 (${"%,d".format(oilInterval)} km)", oilSet, oilRem, oilPct) { onNavigate("service_new/ENGINE_OIL") }
             MaintenanceProgress("Air filter", airSet, airRem, airPct) { onNavigate("service_new/AIR_FILTER") }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),

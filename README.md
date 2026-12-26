@@ -34,16 +34,16 @@
 
 <br />
 
-## Install Motoveyn v1.4.0
+## Install Motoveyn v1.5.0
 
 | Phone | Signed APK |
 | --- | --- |
-| Android 9 and newer | [Download Motoveyn](https://github.com/thananjan-dev/motoveyn/releases/download/v1.4.0/motoveyn-v1.4.0.apk) |
-| Android 8.0 and 8.1 | [Download the Android 8 build](https://github.com/thananjan-dev/motoveyn/releases/download/v1.4.0/motoveyn-v1.4.0-android8.apk) |
+| Android 9 and newer | [Download Motoveyn](https://github.com/thananjan-dev/motoveyn/releases/download/v1.5.0/motoveyn-v1.5.0.apk) |
+| Android 8.0 and 8.1 | [Download the Android 8 build](https://github.com/thananjan-dev/motoveyn/releases/download/v1.5.0/motoveyn-v1.5.0-android8.apk) |
 
 **Already using Motoveyn?** Open the APK and choose **Update** to keep your ride history. If Android rejects the update, keep your installed copy and back up your data. Some early releases used different signing keys. Uninstalling removes local data.
 
-[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.4.0) · [Changelog](CHANGELOG.md)
+[Release notes and SHA-256 checksums](https://github.com/thananjan-dev/motoveyn/releases/tag/v1.5.0) · [Changelog](CHANGELOG.md)
 
 ### Using the new dock
 
@@ -74,10 +74,10 @@ Everything stays on your phone. No login screen, no cloud sync, and no analytics
 | **Notification Filters & DND** | Independent toggles for WhatsApp, SMS, and Telegram cluster alerts plus **Quiet Ride Mode** to pause chat popups while navigating. |
 | **Auto Ride & Parking Pin** | In Garage → Ride history, choose Delete and confirm to remove a ride without changing your odometer. Automatically records GPS trips when connected (syncing distance into your odometer) and drops a **Find my bike** parking pin on ignition OFF with 1-tap Walk Back in Google Maps. |
 | **Live Media & Widgets** | Controls Android's active `MediaSession` (with media-key fallback) from the Home screen, plus a **Quick Settings Tile** and **Home Screen Widget**. |
-| **Fuel & Multi-Currency** | Logs refuels with backdating, computes tank-to-tank mileage (`km/L`) and cost per kilometre, charts your last six fills, and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
+| **Fuel & Multi-Currency** | Mirrors the 2025 NS200 BS6 8-bar LCD fuel gauge (Light reflective & OLED negative), lets you match bars (`0–8`) or exact litres, auto-syncs full/partial refuels, alerts below 3 L reserve, charts tank-to-tank mileage (`km/L`), and switches live between **LKR (`Rs.`)** and **INR (`₹`)**. |
 | **Bike setup** | On first launch, add your purchase date, current odometer and a previous service, or skip and return via Settings → Bike details. |
 | **NS200 BS6 service schedule** | In the service reminder in Garage, enter the odometer at your last normal or full service and select its type. The next service is 2,500 km later. Normal and full alternate, so full services are 5,000 km apart. Logging individual parts does not reset this cycle. |
-| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (5,000 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28–32 R PSI`), and local maintenance reminders. |
+| **Garage, Service & Tyres** | Tracks Chain Lube (500 km), Engine Oil (2,500 km), Air Filter (10,000 km), NS200 cold tyre pressure (`25 F / 28–32 R PSI`), and local maintenance reminders. |
 | **Owner’s manual** | Open Garage → Owner’s manual to read the [Bajaj NS200 BS6 dual-channel ABS PDF](https://www.dpmco.com/public/images/product/user_manual/pulsar-ns200.pdf) offline. The 45-page DPMC Sri Lanka manual, created in May 2025, covers the monochrome Bluetooth LCD, dual-channel ABS and maintenance chart. |
 | **Document vault & `.pnav`** | Stores RC, insurance, emission certificate (PUC), and license locally with expiry reminders, plus password-encrypted **AES-256-GCM** `.pnav` backup export and restore. |
 

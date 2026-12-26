@@ -15,6 +15,7 @@ local.properties
 *.p12
 *.dpapi
 .impeccable/config.local.json
+.impeccable/audit/
 
 # IDE & OS
 .idea/

@@ -35,6 +35,11 @@ import com.motoveyn.app.model.ClusterMode
 import com.motoveyn.app.model.CurrencyOption
 import com.motoveyn.app.model.DiscoveredBike
 import com.motoveyn.app.model.FuelEntry
+import com.motoveyn.app.model.NS200_FUEL_BAR_COUNT
+import com.motoveyn.app.model.applyFuelBarBaseline
+import com.motoveyn.app.model.applyFuelLitersBaseline
+import com.motoveyn.app.model.applyRefuelToSettings
+import com.motoveyn.app.model.estimateFuelGauge
 import com.motoveyn.app.model.recordLabel
 import com.motoveyn.app.model.recordTimestamp
 import com.motoveyn.app.model.FuelSortMode
@@ -442,11 +447,46 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addFuelEntry(refuelDate: LocalDate, liters: Double, expense: Double, odometerKm: Int): Boolean {
+    fun setFuelBarBaseline(bars: Int) {
+        val clamped = bars.coerceIn(0, NS200_FUEL_BAR_COUNT)
+        updateSettings { applyFuelBarBaseline(it, clamped, syncedByRefuel = false) }
+        postBanner("Fuel gauge set to $clamped/$NS200_FUEL_BAR_COUNT bars")
+    }
+
+    fun setFuelLitersBaseline(liters: Double) {
+        if (!liters.isFinite()) return
+        val tank = _settings.value.tankLiters.coerceAtLeast(1.0)
+        val clamped = liters.coerceIn(0.0, tank)
+        updateSettings { applyFuelLitersBaseline(it, clamped, syncedByRefuel = false) }
+        postBanner("Fuel gauge set to ${"%.1f".format(clamped)} L")
+    }
+
+    fun stepFuelBars(delta: Int) {
+        val current = estimateFuelGauge(_settings.value, _fuelEntries.value)
+        val baseBars = if (current.hasBaseline) current.bars else 0
+        val nextBars = (baseBars + delta).coerceIn(0, NS200_FUEL_BAR_COUNT)
+        if (current.hasBaseline && nextBars == current.bars) return
+        updateSettings { applyFuelBarBaseline(it, nextBars, syncedByRefuel = false) }
+    }
+
+    fun markFullTankNow() {
+        updateSettings { applyFuelBarBaseline(it, NS200_FUEL_BAR_COUNT, syncedByRefuel = true) }
+        postBanner("Fuel gauge synced to full ($NS200_FUEL_BAR_COUNT/$NS200_FUEL_BAR_COUNT bars)")
+    }
+
+    fun addFuelEntry(
+        refuelDate: LocalDate,
+        liters: Double,
+        expense: Double,
+        odometerKm: Int,
+        isFullTank: Boolean = true
+    ): Boolean {
         if (!liters.isFinite() || liters <= 0.0 || !expense.isFinite() || expense < 0.0 || odometerKm <= 0) {
             postBanner("Enter valid litres, expense and odometer reading")
             return false
         }
+        val previousEntries = _fuelEntries.value
+        val previousOdo = _settings.value.odometerKm
         val entry = FuelEntry(
             id = UUID.randomUUID().toString(),
             dateLabel = refuelDate.recordLabel(),
@@ -454,18 +494,28 @@ class MotoveynViewModel(application: Application) : AndroidViewModel(application
             liters = liters,
             expense = expense,
             odometerKm = odometerKm,
-            mileageKmPerL = 0.0
+            mileageKmPerL = 0.0,
+            isFullTank = isFullTank
         )
-        val updated = recalculateFuelMileage(listOf(entry) + _fuelEntries.value)
+        val updated = recalculateFuelMileage(listOf(entry) + previousEntries)
         _fuelEntries.value = updated
         repo.saveFuelEntries(updated)
 
         updateSettings { s ->
-            val nextOdo = maxOf(s.odometerKm, odometerKm)
-            recalculateMaintenance(s.copy(odometerKm = nextOdo), _serviceRecords.value)
+            val withGauge = applyRefuelToSettings(s, previousEntries, liters, odometerKm, isFullTank)
+            val nextOdo = maxOf(withGauge.odometerKm, odometerKm)
+            recalculateMaintenance(withGauge.copy(odometerKm = nextOdo), _serviceRecords.value)
         }
         val savedMpg = updated.firstOrNull { it.id == entry.id }?.mileageKmPerL ?: 0.0
-        postBanner(if (savedMpg > 0) "Saved (${"%.1f".format(savedMpg)} km/L)" else "Baseline refuel saved")
+        val synced = odometerKm >= previousOdo
+        val gaugeText = when {
+            !synced -> ""
+            isFullTank -> " · Gauge $NS200_FUEL_BAR_COUNT/$NS200_FUEL_BAR_COUNT"
+            else -> " · Gauge updated"
+        }
+        postBanner(
+            (if (savedMpg > 0) "Saved (${"%.1f".format(savedMpg)} km/L)" else "Baseline refuel saved") + gaugeText
+        )
         return true
     }
 

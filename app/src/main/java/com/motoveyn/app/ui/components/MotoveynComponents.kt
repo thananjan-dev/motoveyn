@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -261,9 +263,23 @@ fun WarmScreenShell(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalMotoveynColors.current
-    Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 62.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .statusBarsPadding()
+            .displayCutoutPadding()
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .heightIn(min = 62.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (!root && topIcon1 != null) {
                 IconButton(onClick = onTopIcon1) { Icon(topIcon1, topIcon1Desc, tint = colors.inkPrimary) }
             }
@@ -289,9 +305,18 @@ fun WarmScreenShell(
         LaunchedEffect(reselect) {
             if (root && reselect != initialSelection) scroll.animateScrollTo(0)
         }
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)
-            .padding(horizontal = 19.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(horizontal = 19.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            content()
+            Spacer(Modifier.height(20.dp))
+        }
     }
 }
 

@@ -2,6 +2,28 @@
 
 All notable changes to **Motoveyn** are documented in this file.
 
+## [1.5.0] - 2026-12-26
+
+### NS200 8-bar fuel gauge & refuel auto-sync
+
+- Added an authentic 2025 DPMC Pulsar NS200 BS6 8-bar fuel cluster gauge (`1` wide top-flared F bar, `5` equal rectangular middle bars, `2` angled lower E parallelograms, `/` → `|` → `\` rail, pump glyph, italic `F`/`FUEL`/`E`) with true OLED negative backlit LCD (`#080B10`) and Light reflective silver-ice LCD (`#DDE7F3`) polarity.
+- Added direct bar matching: inline `48 dp` `−` / `X of 8 bars · Match` / `+` stepper inside the Fuel hero card, plus an interactive **Match fuel bars** bottom sheet (`0–8` chip grid or exact litres) and low-reserve safety alert (`<= 1 bar`, DPMC 3 L minimum warning) with reduced-motion-gated pulsing.
+- Added **Full tank (set to 8/8 bars)** toggle and live sync preview to `Log refuel`: full fills auto-sync to `8/8 bars`, partial fills add litres onto the current estimate (clamped to tank capacity), and backdated refuels preserve today's active gauge.
+- Updated Home `Est. range` and the home screen widget to reflect live remaining fuel range when a baseline is set.
+
+### Maintenance, visuals & adaptive UI
+
+- Corrected the Engine Oil (`20W-50`) replacement interval from `5,000 km` to **`2,500 km`** (DPMC owner's manual p. 34) across Garage, maintenance reminders, and the widget.
+- Removed the bright white-matte outline halo around `ns200_profile.png` on OLED Dark Mode without altering opaque bike pixels.
+- Completed an Impeccable audit, polish & adapt pass: moved feedback banners to Material 3 Snackbar placement above the dock, restored touch ripples/focus indication and `selectableGroup()` TalkBack semantics, removed duplicate sort controls from `Log refuel`, unified static Light/Dark orange accents, equalized Home setup pill heights, themed `Bike details` inputs/errors, and added an adaptive `MotoveynNavigationRail` for landscape/tablets (`>= 600 dp`) with `1.3x` font-scale hardening.
+- Documented durable product truth and design tokens in `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json`.
+- Added 9 new unit tests in `FuelGaugeTest` (`43` total passing JVM tests).
+
+### Updating
+
+- On Android 9 or newer, install `motoveyn-v1.5.0.apk`. On Android 8, use `motoveyn-v1.5.0-android8.apk`.
+- Install over your existing copy to keep your rides. If Android rejects the update, keep the installed app and back up your data before troubleshooting.
+
 ## [1.4.0] - 2026-12-26
 
 ### Calls, permissions and navigation

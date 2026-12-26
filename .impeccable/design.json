@@ -1,0 +1,347 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T18:15:00Z",
+  "title": "Design System: Motoveyn",
+  "extensions": {
+    "colorMeta": {
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "OLED Canvas",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#101113",
+          "#1E2023",
+          "#303236",
+          "#545961",
+          "#767E8A",
+          "#B3B5BB",
+          "#FFFFFF"
+        ]
+      },
+      "canvas-light": {
+        "role": "neutral",
+        "displayName": "Daylight Canvas",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#1F1F1D",
+          "#3D4754",
+          "#595954",
+          "#687382",
+          "#B6C7DC",
+          "#E6E5E0",
+          "#F4F3EF",
+          "#FFFFFF"
+        ]
+      },
+      "bento-dark": {
+        "role": "neutral",
+        "displayName": "Tonal Bento (Dark)",
+        "canonical": "#1E2023",
+        "tonalRamp": [
+          "#0B0C0D",
+          "#101113",
+          "#1E2023",
+          "#262A31",
+          "#303236",
+          "#42474E",
+          "#767E8A",
+          "#C2CBD6"
+        ]
+      },
+      "bento-light": {
+        "role": "neutral",
+        "displayName": "Tonal Bento (Light)",
+        "canonical": "#F4F3EF",
+        "tonalRamp": [
+          "#1F1F1D",
+          "#3D4754",
+          "#6B6B65",
+          "#9B9A93",
+          "#CBCAC2",
+          "#E6E5E0",
+          "#F4F3EF",
+          "#FFFFFF"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Ignition Orange (Dark)",
+        "canonical": "#FF995F",
+        "tonalRamp": [
+          "#401600",
+          "#58311F",
+          "#833108",
+          "#A4400C",
+          "#D96B2B",
+          "#FF8D4D",
+          "#FF995F",
+          "#FFDFCA"
+        ]
+      },
+      "accent-light": {
+        "role": "primary",
+        "displayName": "Burnt Orange (Light)",
+        "canonical": "#A4400C",
+        "tonalRamp": [
+          "#401600",
+          "#5C2205",
+          "#833108",
+          "#A4400C",
+          "#C95A22",
+          "#E87A3F",
+          "#FFBC94",
+          "#FFDFCA"
+        ]
+      },
+      "lcd-glass-dark": {
+        "role": "neutral",
+        "displayName": "Negative LCD Glass",
+        "canonical": "#080B10",
+        "tonalRamp": [
+          "#000000",
+          "#080B10",
+          "#111822",
+          "#1A2431",
+          "#243242",
+          "#47607C",
+          "#6E95BF",
+          "#CFE6FF"
+        ]
+      },
+      "lcd-glass-light": {
+        "role": "neutral",
+        "displayName": "Reflective LCD Glass",
+        "canonical": "#DDE7F3",
+        "tonalRamp": [
+          "#0F2D4A",
+          "#2B4B6B",
+          "#3D638A",
+          "#6889AB",
+          "#9EB6CF",
+          "#B6C7DC",
+          "#C5D4E6",
+          "#DDE7F3"
+        ]
+      },
+      "lcd-lit-dark": {
+        "role": "secondary",
+        "displayName": "Backlit LCD Segment",
+        "canonical": "#CFE6FF",
+        "tonalRamp": [
+          "#080B10",
+          "#1A2431",
+          "#2B4B6B",
+          "#4A729B",
+          "#6E95BF",
+          "#8FB2D9",
+          "#B4D3F5",
+          "#CFE6FF"
+        ]
+      },
+      "lcd-lit-light": {
+        "role": "secondary",
+        "displayName": "Reflective Ink Segment",
+        "canonical": "#0F2D4A",
+        "tonalRamp": [
+          "#071828",
+          "#0F2D4A",
+          "#1C4268",
+          "#2B4B6B",
+          "#3D638A",
+          "#6889AB",
+          "#A6BDD6",
+          "#DDE7F3"
+        ]
+      },
+      "lcd-alert-dark": {
+        "role": "error",
+        "displayName": "Reserve Alert (Dark)",
+        "canonical": "#FF8A80",
+        "tonalRamp": [
+          "#3B1214",
+          "#522424",
+          "#7A1C16",
+          "#B3261E",
+          "#D95046",
+          "#F07065",
+          "#FF8A80",
+          "#FFB4AB"
+        ]
+      },
+      "lcd-alert-light": {
+        "role": "error",
+        "displayName": "Reserve Alert (Light)",
+        "canonical": "#B3261E",
+        "tonalRamp": [
+          "#410E0B",
+          "#601410",
+          "#7A1C16",
+          "#B3261E",
+          "#D6443B",
+          "#EB7A72",
+          "#F5B8B3",
+          "#FCE8E6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title-root": {
+        "displayName": "Root Title",
+        "purpose": "Top-level dock destination headers."
+      },
+      "title-sub": {
+        "displayName": "Subscreen Title",
+        "purpose": "Detail headers paired with back navigation."
+      },
+      "section": {
+        "displayName": "Section Title",
+        "purpose": "Group labels above hairline rows."
+      },
+      "metric": {
+        "displayName": "Metric",
+        "purpose": "Odometer, range, and cost figures."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Standard rows, helpers, and form copy."
+      },
+      "label": {
+        "displayName": "Label Floor",
+        "purpose": "Pills, captions, and dock labels (12sp minimum)."
+      },
+      "lcd-readout": {
+        "displayName": "LCD Readout",
+        "purpose": "Tabular numeric fuel bar counter inside the cluster well."
+      }
+    },
+    "shadows": [
+      {
+        "name": "dock-dark",
+        "value": "0 2px 6px rgba(0,0,0,0.45)",
+        "purpose": "Subtle separation for floating OLED dock."
+      },
+      {
+        "name": "dock-light",
+        "value": "0 4px 12px rgba(0,0,0,0.12)",
+        "purpose": "Floating pill dock separation in Light mode."
+      },
+      {
+        "name": "snackbar",
+        "value": "0 4px 12px rgba(0,0,0,0.22)",
+        "purpose": "Transient feedback capsule above bottom navigation."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-snappy",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Fuel bar stagger, digit swap, dock pill slide, screen fades."
+      },
+      {
+        "name": "press-scale",
+        "value": "0.96 / 150ms",
+        "purpose": "Tactile scale paired with Material ripple."
+      },
+      {
+        "name": "reserve-pulse",
+        "value": "1200ms reverse ease-in-out",
+        "purpose": "Low fuel (<=1 bar) Bar 1 + pump blink, frozen when reduced motion is enabled."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "< 600dp (floating bottom dock)"
+      },
+      {
+        "name": "medium-expanded",
+        "value": ">= 600dp (start-edge navigation rail, 720dp content max)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single primary action per card or form.",
+      "html": "<button class=\"ds-btn-primary\">Log refuel</button>",
+      "css": ".ds-btn-primary { background: #A4400C; color: #FFFFFF; border: none; border-radius: 14px; padding: 12px 16px; min-height: 48px; font-weight: 600; font-size: 13px; cursor: pointer; transition: transform 150ms cubic-bezier(0.4,0,0.2,1); } .ds-btn-primary:active { transform: scale(0.96); }"
+    },
+    {
+      "name": "Secondary Outlined Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary action bounded by high-contrast controlStroke.",
+      "html": "<button class=\"ds-btn-secondary\">Mark full (8/8)</button>",
+      "css": ".ds-btn-secondary { background: transparent; color: #0F2D4A; border: 1px solid #687382; border-radius: 14px; padding: 12px 16px; min-height: 48px; font-weight: 600; font-size: 13px; cursor: pointer; transition: transform 150ms cubic-bezier(0.4,0,0.2,1); } .ds-btn-secondary:active { transform: scale(0.96); }"
+    },
+    {
+      "name": "Synced Status Pill",
+      "kind": "chip",
+      "refersTo": "status-pill-synced",
+      "description": "Positive sync badge on freshly anchored fuel gauge.",
+      "html": "<span class=\"ds-pill-ok\">SYNCED</span>",
+      "css": ".ds-pill-ok { display: inline-block; background: #D7F2E3; color: #0D5232; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }"
+    },
+    {
+      "name": "NS200 LCD Fuel Card (Dark)",
+      "kind": "card",
+      "refersTo": "lcd-card-dark",
+      "description": "Concentric 20dp bento card housing the 12dp OLED negative LCD well.",
+      "html": "<div class=\"ds-card-dark\"><div class=\"ds-lcd-dark\"><div class=\"ds-bars\">5 / 8 bars</div></div></div>",
+      "css": ".ds-card-dark { background: #1E2023; color: #CFE6FF; border-radius: 20px; padding: 14px; } .ds-lcd-dark { background: #080B10; border: 1px solid #243242; border-radius: 12px; padding: 14px; } .ds-bars { font-family: monospace; font-size: 24px; font-weight: 700; color: #CFE6FF; }"
+    },
+    {
+      "name": "NS200 LCD Fuel Card (Light)",
+      "kind": "card",
+      "refersTo": "lcd-card-light",
+      "description": "Concentric 20dp bento card housing the positive reflective silver-ice LCD well.",
+      "html": "<div class=\"ds-card-light\"><div class=\"ds-lcd-light\"><div class=\"ds-bars-l\">5 / 8 bars</div></div></div>",
+      "css": ".ds-card-light { background: #F4F3EF; color: #0F2D4A; border-radius: 20px; padding: 14px; } .ds-lcd-light { background: #DDE7F3; border: 1px solid #B6C7DC; border-radius: 12px; padding: 14px; } .ds-bars-l { font-family: monospace; font-size: 24px; font-weight: 700; color: #0F2D4A; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Pocket Instrument Cluster",
+    "overview": "Motoveyn treats the Android companion as a calm, hardware-faithful extension of the Bajaj Pulsar NS200 BS6 cockpit. In OLED Dark Mode, pure black surfaces disappear behind soft ambient bike lighting and a negative backlit LCD inset. In Light Mode, clean daylight surfaces pair with a positive reflective silver-ice LCD inspired by real motorcycle glass in sunlight.\n\nMaterial You dynamic color (Android 12+) themes actions, active navigation pills, switches, and progress tracks automatically from the rider's wallpaper, while toggling Dynamic Color off restores the unified static Motoveyn orange accent.",
+    "keyCharacteristics": [
+      "Native Material 3 structure with floating pill dock (compact) and navigation rail (medium/expanded >= 600 dp).",
+      "True polarity inversion between OLED negative LCD and Light reflective silver-ice LCD.",
+      "Borderless bento cards with concentric inner LCD wells (20 dp outer -> 12 dp inner).",
+      "Unified 24-unit outline icon family (RideIcons).",
+      "High-contrast controlStroke boundaries (>= 3.0:1) for gloved outdoor usability."
+    ],
+    "rules": [
+      {
+        "name": "The Polarity Rule",
+        "body": "Light Mode never embeds a dark-mode LCD box; it always renders the positive reflective silver-ice LCD (#DDE7F3 glass with #0F2D4A dark segments).",
+        "section": "colors"
+      },
+      {
+        "name": "The Single Accent Rule",
+        "body": "Both Dynamic Color and Static Fallback bind action/onAction directly to colorScheme.primary/colorScheme.onPrimary so primary buttons, active dock pills, and switches speak one color.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep all touch targets at least 48 x 48 dp with >= 8 dp separation for gloved use.",
+      "Do use controlStroke (#767E8A dark / #687382 light) on outlined controls, inputs, and unselected chips.",
+      "Do pair pressScale(0.96f) with LocalIndication.current so touch ripples and keyboard focus stay intact.",
+      "Do honor rememberReducedMotion() (ANIMATOR_DURATION_SCALE == 0f) across pulses, pill swaps, dock motion, and snackbars.",
+      "Do format distances with thousands separators (12,289 km) and use Unicode arrows (→)."
+    ],
+    "donts": [
+      "Don't render a dark LCD box inside Light Mode.",
+      "Don't place feedback banners over top app bar titles.",
+      "Don't nest bordered cards inside bordered cards; use tonal fill + hairline dividers.",
+      "Don't animate theme switches across colors.",
+      "Don't duplicate fuel sorting inside LogRefuelScreen; keep sort controls inline on FuelScreen."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "504162dc20b3284754fbffe3c800e61f3aafa1d8e1f31e4cd7a7f42e87773296"
+  }
+}

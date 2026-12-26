@@ -13,9 +13,16 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.snap
+import com.motoveyn.app.ui.components.MotoveynNavigationRail
+import com.motoveyn.app.ui.components.rememberReducedMotion
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -191,37 +198,30 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
         else -> "settings"
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = colors.canvas,
-            bottomBar = {
-                MotoveynBottomBar(
-                    currentRoute = activeBottomTab,
-                    onNavigate = { pickingRoute = true },
-                    onShortcut = { route -> navController.navigate(route) { launchSingleTop = true } },
-                    onSelect = { tab ->
-                        if (currentRoute == tab) {
-                            reselection++
-                        } else if (activeBottomTab == tab && navController.popBackStack(tab, false)) {
-                            // A second tap returns to the tab root without restoring its detail screen.
-                        } else {
-                            navController.navigate(tab) {
-                                popUpTo("home") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    }
-                )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+        val selectTab: (String) -> Unit = { tab ->
+            if (currentRoute == tab) {
+                reselection++
+            } else if (activeBottomTab == tab && navController.popBackStack(tab, false)) {
+                // A second tap returns to the tab root without restoring its detail screen.
+            } else {
+                navController.navigate(tab) {
+                    popUpTo("home") { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
-        ) { innerPadding ->
+        }
+        val onShortcut: (String) -> Unit = { route ->
+            navController.navigate(route) { launchSingleTop = true }
+        }
+        val navHostContent: @Composable (Modifier) -> Unit = { hostModifier ->
             CompositionLocalProvider(LocalTabReselection provides reselection) {
                 NavHost(
                     navController = navController,
                     startDestination = "home",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = innerPadding.calculateBottomPadding()),
+                    modifier = hostModifier,
                     enterTransition = { fadeIn(tween(240, easing = EaseOutSnappy)) },
                     exitTransition = { fadeOut(tween(180)) }
                 ) {
@@ -321,18 +321,53 @@ private fun MotoveynAppRoot(vm: MotoveynViewModel) {
             }
         }
 
-        // Floating feedback pill banner
+        if (useRail) {
+            Row(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
+                MotoveynNavigationRail(
+                    currentRoute = activeBottomTab,
+                    onNavigate = { pickingRoute = true },
+                    onShortcut = onShortcut,
+                    onSelect = selectTab
+                )
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    navHostContent(Modifier.fillMaxSize().navigationBarsPadding())
+                }
+            }
+        } else {
+            Scaffold(
+                containerColor = colors.canvas,
+                bottomBar = {
+                    MotoveynBottomBar(
+                        currentRoute = activeBottomTab,
+                        onNavigate = { pickingRoute = true },
+                        onShortcut = onShortcut,
+                        onSelect = selectTab
+                    )
+                }
+            ) { innerPadding ->
+                navHostContent(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(bottom = innerPadding.calculateBottomPadding())
+                )
+            }
+        }
+
+        // Floating feedback pill banner (Snackbar placement above bottom dock / edge)
+        val reducedMotion = rememberReducedMotion()
         AnimatedVisibility(
             visible = banner != null,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = EaseOutSnappy)) { -it },
-            exit = fadeOut(tween(180)),
+            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(180)) + slideInVertically(tween(220, easing = EaseOutSnappy)) { it / 2 },
+            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)),
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (useRail) 24.dp else 98.dp, start = 20.dp, end = 20.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = colors.inkPrimary
+                color = colors.inkPrimary,
+                shadowElevation = 4.dp
             ) {
                 Text(
                     text = banner.orEmpty(),
